@@ -33,6 +33,18 @@ interface AdminConfigProps {
     stockSync: { enabled: boolean; connected: boolean; writeAccess: boolean; onToggle: (on: boolean) => Promise<string> };
     combos: { current: string[]; onPreview: (text: string) => Promise<{ matched: string[]; unknown: string[] }>; onSave: (text: string) => Promise<string> };
     onChangePassword: (currentPassword: string, newPassword: string) => Promise<string>;
+    venues?: {
+      role: 'owner' | 'manager';
+      platformAdmin: boolean;
+      list: { id: string; name: string }[];
+      currentId: string | null;
+      onAdd: (name: string) => Promise<string>;
+      loadLogins: () => Promise<{ id: string; name: string; email: string; role: 'owner' | 'manager'; venueIds: string[]; active: boolean }[]>;
+      onAddManager: (b: { name: string; email: string; password: string; venueIds: string[] }) => Promise<string>;
+      onUpdateManager: (id: string, b: { venueIds?: string[]; active?: boolean; password?: string }) => Promise<string>;
+      loadCompanies: () => Promise<{ id: string; name: string; venues: number; ownerEmail: string | null; mine: boolean }[]>;
+      onAddCompany: (b: { name: string; venueName: string; ownerName: string; ownerEmail: string; ownerPassword: string }) => Promise<string>;
+    };
     screens: { load: () => Promise<{ id: string; label: string; role: string; station: string; status: string; lastSeenAt?: string }[]>; onUnpair: (id: string) => Promise<void>; onRename: (id: string, label: string) => Promise<void> };
     alerts: {
       enabled: boolean; emails: string[]; emailReady: boolean;
@@ -343,6 +355,7 @@ export const AdminConfig: React.FC<AdminConfigProps> = ({
         </div>
       )}
 
+      {liveExtras?.venues && <VenueCards v={liveExtras.venues} />}
       {liveExtras && <LiveExtrasCards extras={liveExtras} />}
 
       {/* Current orders (live system only): clear everything on the screens without printing */}
@@ -1185,6 +1198,159 @@ function LiveExtrasCards({ extras }: { extras: LiveExtras }) {
         </div>
         {msg.screens && <p className="text-xs font-mono text-stone-700">{msg.screens}</p>}
       </div>
+    </>
+  );
+}
+
+type VenueProps = NonNullable<NonNullable<AdminConfigProps['liveExtras']>['venues']>;
+
+/** Multi-venue Admin cards: venues (owner), manager logins (owner), companies (main account). */
+function VenueCards({ v }: { v: VenueProps }) {
+  const card = 'bg-white border border-stone-200 rounded-xl p-5 space-y-3 shadow-sm';
+  const h3 = 'text-sm font-display font-bold text-stone-850 uppercase tracking-wide';
+  const btn = 'px-3 py-2 rounded-lg bg-[#3F1C1A] text-[#EDD7A1] text-xs font-tech font-bold uppercase tracking-wider cursor-pointer disabled:opacity-40';
+  const btn2 = 'px-2.5 py-1 rounded-md border border-stone-300 text-stone-700 text-[10px] font-bold uppercase cursor-pointer disabled:opacity-40';
+  const input = 'bg-white border border-stone-200 rounded-lg px-2.5 py-1.5 text-xs';
+  const [busy, setBusy] = React.useState<string | null>(null);
+  const [msg, setMsg] = React.useState<Record<string, string | null>>({});
+  const run = async (key: string, fn: () => Promise<string | void>) => {
+    setBusy(key); setMsg(m => ({ ...m, [key]: null }));
+    try { const r = await fn(); if (r) setMsg(m => ({ ...m, [key]: r })); }
+    catch (e) { setMsg(m => ({ ...m, [key]: e instanceof Error ? e.message : 'Failed.' })); }
+    finally { setBusy(null); }
+  };
+  const [newVenue, setNewVenue] = React.useState('');
+  const [logins, setLogins] = React.useState<Awaited<ReturnType<VenueProps['loadLogins']>> | null>(null);
+  const [mgr, setMgr] = React.useState({ name: '', email: '', password: '', venueIds: [] as string[] });
+  const [companies, setCompanies] = React.useState<Awaited<ReturnType<VenueProps['loadCompanies']>> | null>(null);
+  const [co, setCo] = React.useState({ name: '', venueName: '', ownerName: '', ownerEmail: '', ownerPassword: '' });
+  const loadLogins = () => run('logins', async () => { setLogins(await v.loadLogins()); });
+  const loadCompanies = () => run('companies', async () => { setCompanies(await v.loadCompanies()); });
+  React.useEffect(() => {
+    if (v.role === 'owner') loadLogins();
+    if (v.platformAdmin) loadCompanies();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [v.role, v.platformAdmin, v.list.length]);
+  const venueName = (id: string) => v.list.find(x => x.id === id)?.name || 'Venue';
+  const current = v.list.find(x => x.id === v.currentId);
+
+  return (
+    <>
+      <div className={card} id="venues-card">
+        <h3 className={h3}>Venues</h3>
+        <p className="text-xs text-stone-600">
+          You are working on <strong id="venues-current">{current?.name || 'this venue'}</strong>. Everything below (Square, stations, routing, printer, alerts) applies to this venue only.
+          Switch venue at the top of the screen.
+        </p>
+        <div className="flex flex-wrap gap-1.5">
+          {v.list.map(x => (
+            <span key={x.id} className={`px-2 py-0.5 rounded border text-[10px] font-bold ${x.id === v.currentId ? 'bg-[#3F1C1A] text-[#EDD7A1] border-[#3F1C1A]' : 'bg-stone-50 text-stone-700 border-stone-200'}`}>{x.name}</span>
+          ))}
+        </div>
+        {v.role === 'owner' && (
+          <div className="flex gap-2">
+            <input id="input-new-venue" value={newVenue} onChange={(e) => setNewVenue(e.target.value)} placeholder="New venue, e.g. The Last Slice 2" className={`${input} flex-1`} />
+            <button type="button" id="btn-add-venue" className={btn} disabled={busy === 'venue' || !newVenue.trim()}
+              onClick={() => run('venue', async () => { const r = await v.onAdd(newVenue.trim()); setNewVenue(''); return r; })}>Add venue</button>
+          </div>
+        )}
+        {msg.venue && <p className="text-xs font-mono text-stone-700" id="venue-message">{msg.venue}</p>}
+      </div>
+
+      {v.role === 'owner' && (
+        <div className={card} id="managers-card">
+          <h3 className={h3}>Manager Logins</h3>
+          <p className="text-xs text-stone-600">A manager can only see and change the venues you tick. Switching a login off locks it out straight away.</p>
+          <div className="space-y-1.5">
+            {(logins || []).map(l => (
+              <div key={l.id} className="bg-stone-50 border border-stone-200 rounded-lg px-3 py-2 text-xs space-y-1.5" id={`login-${l.id}`}>
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <p className="font-bold text-stone-800">{l.name} <span className="text-[10px] text-stone-500 font-mono">{l.email}</span></p>
+                    <p className="text-[10px] text-stone-500">{l.role === 'owner' ? 'Owner: all venues' : l.venueIds.map(venueName).join(', ')}{!l.active ? ' · switched off' : ''}</p>
+                  </div>
+                  {l.role === 'manager' && (
+                    <button type="button" id={`btn-login-toggle-${l.id}`} className={btn2} disabled={busy === 'logins'}
+                      onClick={() => run('logins', async () => { const r = await v.onUpdateManager(l.id, { active: !l.active }); setLogins(await v.loadLogins()); return r; })}>
+                      {l.active ? 'Switch off' : 'Switch on'}
+                    </button>
+                  )}
+                </div>
+                {l.role === 'manager' && (
+                  <div className="flex flex-wrap gap-2">
+                    {v.list.map(x => (
+                      <label key={x.id} className="flex items-center gap-1 text-[11px] text-stone-700">
+                        <input type="checkbox" id={`chk-login-${l.id}-${x.id}`} checked={l.venueIds.includes(x.id)}
+                          onChange={(e) => {
+                            const next = e.target.checked ? [...l.venueIds, x.id] : l.venueIds.filter(id => id !== x.id);
+                            run('logins', async () => { const r = await v.onUpdateManager(l.id, { venueIds: next }); setLogins(await v.loadLogins()); return r; });
+                          }} />
+                        {x.name}
+                      </label>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+          <div className="border-t border-stone-150 pt-3 space-y-2" id="add-manager">
+            <p className="text-[10px] font-mono text-stone-500 uppercase tracking-wider font-extrabold">Add a manager</p>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <input id="input-mgr-name" value={mgr.name} onChange={(e) => setMgr({ ...mgr, name: e.target.value })} placeholder="Name" className={input} />
+              <input id="input-mgr-email" value={mgr.email} onChange={(e) => setMgr({ ...mgr, email: e.target.value })} placeholder="Email" className={input} />
+              <input id="input-mgr-password" type="password" value={mgr.password} onChange={(e) => setMgr({ ...mgr, password: e.target.value })} placeholder="Password (10+ characters)" className={input} />
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {v.list.map(x => (
+                <label key={x.id} className="flex items-center gap-1 text-[11px] text-stone-700">
+                  <input type="checkbox" id={`chk-mgr-${x.id}`} checked={mgr.venueIds.includes(x.id)}
+                    onChange={(e) => setMgr({ ...mgr, venueIds: e.target.checked ? [...mgr.venueIds, x.id] : mgr.venueIds.filter(id => id !== x.id) })} />
+                  {x.name}
+                </label>
+              ))}
+            </div>
+            <button type="button" id="btn-add-manager" className={btn}
+              disabled={busy === 'logins' || !mgr.name.trim() || !mgr.email.trim() || mgr.password.length < 10 || !mgr.venueIds.length}
+              onClick={() => run('logins', async () => { const r = await v.onAddManager({ ...mgr, name: mgr.name.trim(), email: mgr.email.trim() }); setMgr({ name: '', email: '', password: '', venueIds: [] }); setLogins(await v.loadLogins()); return r; })}>
+              Add manager
+            </button>
+          </div>
+          {msg.logins && <p className="text-xs font-mono text-stone-700" id="logins-message">{msg.logins}</p>}
+        </div>
+      )}
+
+      {v.platformAdmin && (
+        <div className={card} id="companies-card">
+          <h3 className={h3}>Companies</h3>
+          <p className="text-xs text-stone-600">
+            For another business using the KDS (e.g. a friend's restaurant): it gets its own owner login, venues and managers, completely separate.
+            You only see its name here, never its venues, screens or orders.
+          </p>
+          <div className="space-y-1">
+            {(companies || []).map(c => (
+              <p key={c.id} className="text-xs text-stone-700 bg-stone-50 border border-stone-200 rounded px-2.5 py-1.5" id={`company-${c.id}`}>
+                <strong>{c.name}</strong>{c.mine ? ' (yours)' : ''} · {c.venues} venue{c.venues === 1 ? '' : 's'}{c.ownerEmail ? ` · owner ${c.ownerEmail}` : ''}
+              </p>
+            ))}
+          </div>
+          <div className="border-t border-stone-150 pt-3 space-y-2" id="add-company">
+            <p className="text-[10px] font-mono text-stone-500 uppercase tracking-wider font-extrabold">Add a company</p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <input id="input-co-name" value={co.name} onChange={(e) => setCo({ ...co, name: e.target.value })} placeholder="Company name" className={input} />
+              <input id="input-co-venue" value={co.venueName} onChange={(e) => setCo({ ...co, venueName: e.target.value })} placeholder="First venue name" className={input} />
+              <input id="input-co-owner" value={co.ownerName} onChange={(e) => setCo({ ...co, ownerName: e.target.value })} placeholder="Owner's name" className={input} />
+              <input id="input-co-email" value={co.ownerEmail} onChange={(e) => setCo({ ...co, ownerEmail: e.target.value })} placeholder="Owner's email (their login)" className={input} />
+              <input id="input-co-password" type="password" value={co.ownerPassword} onChange={(e) => setCo({ ...co, ownerPassword: e.target.value })} placeholder="Owner's first password (10+)" className={input} />
+            </div>
+            <button type="button" id="btn-add-company" className={btn}
+              disabled={busy === 'companies' || !co.name.trim() || !co.venueName.trim() || !co.ownerName.trim() || !co.ownerEmail.trim() || co.ownerPassword.length < 10}
+              onClick={() => run('companies', async () => { const r = await v.onAddCompany(co); setCo({ name: '', venueName: '', ownerName: '', ownerEmail: '', ownerPassword: '' }); setCompanies(await v.loadCompanies()); return r; })}>
+              Add company
+            </button>
+          </div>
+          {msg.companies && <p className="text-xs font-mono text-stone-700" id="companies-message">{msg.companies}</p>}
+        </div>
+      )}
     </>
   );
 }

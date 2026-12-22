@@ -26,6 +26,16 @@ export async function checkServerHealth(): Promise<boolean> {
 const ADMIN_TOKEN_KEY = 'sufra_admin_token';
 const DEVICE_CREDENTIAL_KEY = 'sufra_device_credential';
 
+// Multi-venue: the venue an Admin is working on. Sent with every Admin request, so a
+// change only ever applies to that venue.
+const ADMIN_VENUE_KEY = 'sufra_admin_venue';
+export function getAdminVenueId(): string | null {
+  try { return localStorage.getItem(ADMIN_VENUE_KEY); } catch { return null; }
+}
+export function setAdminVenueId(id: string | null) {
+  try { if (id) localStorage.setItem(ADMIN_VENUE_KEY, id); else localStorage.removeItem(ADMIN_VENUE_KEY); } catch { /* ignore */ }
+}
+
 export function getAdminToken(): string | null {
   return localStorage.getItem(ADMIN_TOKEN_KEY);
 }
@@ -67,6 +77,8 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
     const deviceCredential = getDeviceCredential();
     if ((authMode === 'admin' || authMode === 'auto') && adminToken) {
       headers['Authorization'] = `Bearer ${adminToken}`;
+      const venue = getAdminVenueId();
+      if (venue) headers['X-Venue-Id'] = venue;
     } else if ((authMode === 'device' || authMode === 'auto') && deviceCredential) {
       headers['X-Device-Credential'] = deviceCredential;
     }
@@ -87,6 +99,8 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   return data as T;
 }
 
+export type AdminLogin = { id: string; name: string; email: string; role: 'owner' | 'manager'; venueIds: string[]; active: boolean };
+
 export type SquareStatus = {
   configured: boolean; configProblem?: string | null; connected: boolean; environment?: string;
   businessName?: string; locationId?: string | null; locationName?: string | null;
@@ -98,7 +112,7 @@ type ServerOrderAction = { order: any; item?: any; pendingActionId?: string; und
 export const api = {
   // --- Auth ---
   adminLogin: (email: string, password: string) =>
-    request<{ token: string; admin: { id: string; name: string; email: string; venueId?: string } }>('/auth/admin/login', {
+    request<{ token: string; admin: { id: string; name: string; email: string; venueId?: string; role?: 'owner' | 'manager'; platformAdmin?: boolean; venues?: { id: string; name: string }[] } }>('/auth/admin/login', {
       method: 'POST',
       body: { email, password },
       auth: 'none',
@@ -190,6 +204,15 @@ export const api = {
   menuCombosApply: (text: string) => request<{ combos: string[]; unknown: string[]; changed: number }>('/menu/combos/apply', { method: 'POST', body: { text }, auth: 'admin' }),
   renameDevice: (deviceId: string, deviceLabel: string) => request<{ ok: true }>(`/auth/devices/${deviceId}`, { method: 'PATCH', body: { deviceLabel }, auth: 'admin' }),
   sendTestAlert: () => request<{ ok: true; sentTo: string[] }>('/config/test-alert', { method: 'POST', auth: 'admin' }),
+  // --- Venues, managers, companies (multi-venue) ---
+  listVenues: () => request<{ role: 'owner' | 'manager'; platformAdmin: boolean; homeVenueId: string; currentVenueId: string; venues: { id: string; name: string }[] }>('/venues', { auth: 'admin' }),
+  createVenue: (name: string) => request<{ venue: { id: string; name: string } }>('/venues', { method: 'POST', body: { name }, auth: 'admin' }),
+  listAdmins: () => request<{ admins: AdminLogin[] }>('/venues/admins', { auth: 'admin' }),
+  createManager: (body: { name: string; email: string; password: string; venueIds: string[] }) => request<{ admin: AdminLogin }>('/venues/admins', { method: 'POST', body, auth: 'admin' }),
+  updateManager: (id: string, body: { venueIds?: string[]; active?: boolean; password?: string; name?: string }) => request<{ admin: AdminLogin }>(`/venues/admins/${id}`, { method: 'PATCH', body, auth: 'admin' }),
+  listCompanies: () => request<{ companies: { id: string; name: string; venues: number; ownerEmail: string | null; mine: boolean }[] }>('/venues/companies', { auth: 'admin' }),
+  createCompany: (body: { name: string; venueName: string; ownerName: string; ownerEmail: string; ownerPassword: string }) => request<{ company: { id: string; name: string } }>('/venues/companies', { method: 'POST', body, auth: 'admin' }),
+
   clearActiveOrders: () => request<{ cleared: number; printsCancelled: number }>('/orders/clear-active', { method: 'POST', auth: 'admin' }),
 
   // --- Square (Admin) ---

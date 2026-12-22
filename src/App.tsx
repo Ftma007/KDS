@@ -1,6 +1,6 @@
 import React from 'react';
 import { Order, OrderItem, KDSStation, Printer, PrintJob, AuditLog, KDSConfig, UserRole, MenuItem, PendingBump, isPackingStationObj } from './types';
-import { api, getAdminToken, setAdminToken, setDeviceCredential, getDeviceCredential, ApiError, BACKEND_CONFIGURED, checkServerHealth, SquareStatus } from './api/client';
+import { api, getAdminToken, setAdminToken, getAdminVenueId, setAdminVenueId, setDeviceCredential, getDeviceCredential, ApiError, BACKEND_CONFIGURED, checkServerHealth, SquareStatus } from './api/client';
 import { mapStations, mapMenuItem, mapOrder, mapPrinter, applyServerConfig, mapAuditLog } from './live/mappers';
 import { startPrintRunner, canPrintHere, buildPrintData, sendToPrinter, testPrintPayload, RunnerState } from './print/runner';
 import { connectSocket, getSocket } from './api/socket';
@@ -226,7 +226,13 @@ export default function App() {
         // A browser that isn't a paired screen (Admin from anywhere): follow the venue live
         // and load today's orders, so every station can be viewed remotely.
         const remoteAdmin = !getDeviceCredential() && !isStationApp && !!admin?.venueId;
-        if (remoteAdmin) setLiveVenueId(admin.venueId!);
+        setAdminVenues(admin?.venues || []);
+        setAdminRole(admin?.role === 'manager' ? 'manager' : 'owner');
+        setPlatformAdmin(!!admin?.platformAdmin);
+        // Start on this screen's own venue when it is paired (and the Admin may manage it), otherwise the Admin's home venue.
+        const startVenue = deviceVenueId && (admin?.venues || []).some(v => v.id === deviceVenueId) ? deviceVenueId : admin?.venueId || null;
+        setAdminVenueId(startVenue);
+        if (remoteAdmin && startVenue) setLiveVenueId(startVenue);
         loadLiveData(remoteAdmin).catch(() => {}); // stations for "Set up this screen" (and orders when remote)
       } catch (err) {
         setAdminLoginError(err instanceof ApiError && err.status === 401 ? 'Incorrect email or password.' : 'Could not reach the backend server.');
@@ -249,7 +255,13 @@ export default function App() {
 
   const handleAdminLogout = () => {
     setAdminToken(null);
+    setAdminVenueId(null);
+    setAdminVenues([]);
     setIsAdminMode(false);
+    // Live: start completely fresh, so the next person who logs in never sees the
+    // previous login's venues, orders or settings. A paired screen reopens as its own
+    // station; a browser goes back to the login.
+    if (BACKEND_CONFIGURED) { window.location.reload(); return; }
     writeLog('Admin Logout', 'Admin session ended. Device returned to its paired station, no login required.', 'admin', 'administrator');
   };
 
@@ -260,6 +272,13 @@ export default function App() {
   const [liveStatus, setLiveStatus] = React.useState<'demo' | 'connecting' | 'ready' | 'offline'>(BACKEND_CONFIGURED ? 'connecting' : 'demo');
   const [liveNotice, setLiveNotice] = React.useState<string | null>(null);
   const [liveVenueId, setLiveVenueId] = React.useState<string | null>(null);
+  // Multi-venue: the venues this Admin can manage, and the venue this screen is paired to.
+  const [adminVenues, setAdminVenues] = React.useState<{ id: string; name: string }[]>([]);
+  const [adminRole, setAdminRole] = React.useState<'owner' | 'manager'>('owner');
+  const [platformAdmin, setPlatformAdmin] = React.useState(false);
+  const [deviceVenueId, setDeviceVenueId] = React.useState<string | null>(null);
+  const liveVenueRef = React.useRef<string | null>(null);
+  React.useEffect(() => { liveVenueRef.current = liveVenueId; }, [liveVenueId]);
   const [venueName, setVenueName] = React.useState<string | null>(null);
 
   const showLiveNotice = (msg: string) => {
@@ -291,6 +310,7 @@ export default function App() {
 
   const upsertLiveOrder = (serverOrder: any) => {
     if (!serverOrder) return;
+    if (serverOrder.venueId && liveVenueRef.current && String(serverOrder.venueId) !== liveVenueRef.current) return; // another venue's order
     if (serverOrder.cancelledAt) { // cancelled in Square: off every screen
       const cid = String(serverOrder._id);
       setOrders(prev => prev.filter(x => x.id !== cid));
@@ -319,6 +339,7 @@ export default function App() {
       }
       try {
         const me = await api.whoAmI();
+        setDeviceVenueId(me.venueId);
         if (cancelled) return;
         setLiveVenueId(me.venueId);
         setScreenRole(me.role === 'customer_display' ? 'customer' : 'station');
@@ -398,6 +419,25 @@ export default function App() {
       .then(() => api.listPrintJobs(['uncertain']).then(r => setUncertainJobs(r.jobs)))
       .catch(err => showLiveNotice(liveErrorMessage(err)));
   };
+
+  // Multi-venue: switch which venue this Admin is working on. Only that venue's
+  // stations, menu, settings and orders load; changes apply to that venue only.
+  const switchAdminVenue = async (venueId: string) => {
+    if (!venueId || venueId === getAdminVenueId()) return;
+    setAdminVenueId(venueId);
+    setOrders([]);
+    setPendingBumps([]);
+    setLiveVenueId(venueId);
+    liveVenueRef.current = venueId;
+    try { await loadLiveData(true); } catch (err) { showLiveNotice(liveErrorMessage(err)); }
+  };
+  const refreshAdminVenues = async (selectId?: string) => {
+    const r = await api.listVenues();
+    setAdminVenues(r.venues);
+    if (selectId) await switchAdminVenue(selectId);
+    return r.venues;
+  };
+  const currentAdminVenue = adminVenues.find(v => v.id === getAdminVenueId()) || null;
 
   // Live: Square connection, managed from Admin.
   const [squareStatus, setSquareStatus] = React.useState<SquareStatus | null>(null);
@@ -1507,6 +1547,7 @@ export default function App() {
           if (oldDeviceId && oldDeviceId !== res.deviceId) api.unpairDevice(oldDeviceId).catch(() => {});
           const me = await api.whoAmI();
           setLiveVenueId(me.venueId);
+          setDeviceVenueId(me.venueId);
           if (role === 'station' && stationId) setActiveStationId(stationId);
           setScreenRole(role);
           setIsScreenPaired(true);
@@ -1629,9 +1670,22 @@ export default function App() {
                 <h2 className="text-lg font-display font-extrabold uppercase tracking-wider text-[#3F1C1A]">Set up this screen</h2>
                 <p className="text-xs text-stone-500 mt-1">Choose what this screen shows. It stays this way, even after a restart.</p>
               </div>
+              {BACKEND_CONFIGURED && adminVenues.length > 1 && (
+                <label className="block space-y-1" id="setup-venue">
+                  <span className="text-[10px] font-mono font-bold text-stone-500 uppercase">Venue</span>
+                  <select
+                    id="select-setup-venue"
+                    value={getAdminVenueId() || ''}
+                    onChange={(e) => switchAdminVenue(e.target.value)}
+                    className="w-full bg-white border border-[#EDD7A1] rounded-lg px-3 py-2 text-xs font-bold text-[#3F1C1A]"
+                  >
+                    {adminVenues.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
+                  </select>
+                </label>
+              )}
               <div className="space-y-2">
                 {config.stations.map(st => {
-                  const isCurrent = isScreenPaired && screenRole === 'station' && st.id === activeStationId;
+                  const isCurrent = isScreenPaired && screenRole === 'station' && st.id === activeStationId && (!deviceVenueId || deviceVenueId === (getAdminVenueId() || deviceVenueId));
                   return (
                     <button
                       key={st.id}
@@ -1749,7 +1803,18 @@ export default function App() {
           {isAdminMode ? (
             <div className="flex items-center bg-[#E5A330]/20 border border-[#E5A330] rounded-lg px-2.5 py-1.5 gap-2">
               <ShieldCheck className="h-3.5 w-3.5 text-[#E5A330]" />
-              <span className="text-[9px] text-[#EDD7A1] uppercase font-mono font-bold">Admin Mode — full access</span>
+              <span className="text-[9px] text-[#EDD7A1] uppercase font-mono font-bold">{BACKEND_CONFIGURED && adminRole === 'manager' ? 'Manager' : 'Admin Mode — full access'}</span>
+              {BACKEND_CONFIGURED && adminVenues.length > 0 && (
+                <select
+                  id="select-admin-venue"
+                  value={getAdminVenueId() || ''}
+                  onChange={(e) => switchAdminVenue(e.target.value)}
+                  title="Venue you are working on: changes apply to this venue only"
+                  className="bg-[#2D1412] border border-[#E5A330] text-[#EDD7A1] text-[10px] font-mono font-bold rounded px-1.5 py-0.5 cursor-pointer"
+                >
+                  {adminVenues.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
+                </select>
+              )}
               <button
                 id="btn-admin-logout"
                 onClick={handleAdminLogout}
@@ -2216,6 +2281,24 @@ export default function App() {
                         catch (err) { throw new Error(liveErrorMessage(err)); }
                       },
                     },
+                    venues: {
+                      role: adminRole,
+                      platformAdmin,
+                      list: adminVenues,
+                      currentId: getAdminVenueId(),
+                      onAdd: async (name: string) => {
+                        try { const r = await api.createVenue(name); await refreshAdminVenues(); return `Venue "${r.venue.name}" added. Pick it at the top to set it up.`; }
+                        catch (err) { throw new Error(liveErrorMessage(err)); }
+                      },
+                      loadLogins: async () => { try { return (await api.listAdmins()).admins; } catch (err) { throw new Error(liveErrorMessage(err)); } },
+                      onAddManager: async (b) => { try { await api.createManager(b); return `Manager ${b.email} added.`; } catch (err) { throw new Error(liveErrorMessage(err)); } },
+                      onUpdateManager: async (id, b) => { try { await api.updateManager(id, b); return 'Saved.'; } catch (err) { throw new Error(liveErrorMessage(err)); } },
+                      loadCompanies: async () => { try { return (await api.listCompanies()).companies; } catch (err) { throw new Error(liveErrorMessage(err)); } },
+                      onAddCompany: async (b) => {
+                        try { const r = await api.createCompany(b); return `Company "${r.company.name}" added. Its owner logs in with ${b.ownerEmail}.`; }
+                        catch (err) { throw new Error(liveErrorMessage(err)); }
+                      },
+                    },
                     onChangePassword: async (current: string, next: string) => {
                       try { await api.changePassword(current, next); return 'Password changed. Use the new password from now on.'; }
                       catch (err) { throw new Error(liveErrorMessage(err)); }
@@ -2299,7 +2382,7 @@ export default function App() {
       {isStationApp && stationAppConsoleOpen && (
         <button
           id="btn-back-to-station-screen"
-          onClick={() => setStationAppConsoleOpen(false)}
+          onClick={() => { setStationAppConsoleOpen(false); if (deviceVenueId && getAdminVenueId() !== deviceVenueId) switchAdminVenue(deviceVenueId); }}
           className="fixed bottom-3 right-3 z-40 px-4 py-2 rounded-full bg-[#3F1C1A] text-[#EDD7A1] text-xs font-tech font-bold uppercase tracking-wider shadow-lg cursor-pointer"
         >
           Back to station screen
