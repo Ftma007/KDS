@@ -39,6 +39,8 @@ interface AdminConfigProps {
       list: { id: string; name: string }[];
       currentId: string | null;
       onAdd: (name: string) => Promise<string>;
+      onConnectBusiness: () => Promise<string>;
+      onRefreshVenues: () => Promise<string>;
       loadLogins: () => Promise<{ id: string; name: string; email: string; role: 'owner' | 'manager'; venueIds: string[]; active: boolean }[]>;
       onAddManager: (b: { name: string; email: string; password: string; venueIds: string[] }) => Promise<string>;
       onUpdateManager: (id: string, b: { venueIds?: string[]; active?: boolean; password?: string }) => Promise<string>;
@@ -1247,6 +1249,20 @@ function VenueCards({ v }: { v: VenueProps }) {
             <span key={x.id} className={`px-2 py-0.5 rounded border text-[10px] font-bold ${x.id === v.currentId ? 'bg-[#3F1C1A] text-[#EDD7A1] border-[#3F1C1A]' : 'bg-stone-50 text-stone-700 border-stone-200'}`}>{x.name}</span>
           ))}
         </div>
+        {v.role === 'owner' && (
+          <div className="space-y-2 border-t border-stone-100 pt-3">
+            <p className="text-xs text-stone-600">
+              Connect a Square business and every one of its locations is added here as a venue, with its menu and categories.
+              Do it once for each business (Square approves one business at a time). When a new location opens, tap Refresh venues.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" id="btn-connect-business" className={btn} disabled={busy === 'venue'}
+                onClick={() => run('venue', v.onConnectBusiness)}>Connect a Square business</button>
+              <button type="button" id="btn-refresh-venues" className={btn2} disabled={busy === 'venue'}
+                onClick={() => run('venue', v.onRefreshVenues)}>Refresh venues</button>
+            </div>
+          </div>
+        )}
         {v.role === 'owner' && (
           <div className="flex gap-2">
             <input id="input-new-venue" value={newVenue} onChange={(e) => setNewVenue(e.target.value)} placeholder="New venue, e.g. The Last Slice 2" className={`${input} flex-1`} />

@@ -453,7 +453,7 @@ export default function App() {
   React.useEffect(() => {
     if (BACKEND_CONFIGURED && isAdminMode && singleViewTab === 'admin') refreshSquare();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isAdminMode, singleViewTab]);
+  }, [isAdminMode, singleViewTab, liveVenueId]);
   const squareRun = async (fn: () => Promise<void>) => {
     setSquareBusy(true); setSquareMessage(null);
     try { await fn(); } catch (err) { setSquareMessage(liveErrorMessage(err)); } finally { setSquareBusy(false); }
@@ -487,7 +487,7 @@ export default function App() {
       .then(r => setAuditLogs(r.logs.map(mapAuditLog).reverse()))
       .catch(err => showLiveNotice(liveErrorMessage(err)));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isAdminMode, singleViewTab]);
+  }, [isAdminMode, singleViewTab, liveVenueId]);
 
   // Live actions: the server decides; the screen shows the result and the undo countdown.
   const liveRun = async <T,>(p: Promise<T>): Promise<T | null> => {
@@ -2289,6 +2289,17 @@ export default function App() {
                       onAdd: async (name: string) => {
                         try { const r = await api.createVenue(name); await refreshAdminVenues(); return `Venue "${r.venue.name}" added. Pick it at the top to set it up.`; }
                         catch (err) { throw new Error(liveErrorMessage(err)); }
+                      },
+                      onConnectBusiness: async () => {
+                        try { const { url } = await api.squareCompanyLink(); window.open(url, '_blank'); return 'Square opened in a new tab. Approve it there, then come back and tap Refresh venues.'; }
+                        catch (err) { throw new Error(liveErrorMessage(err)); }
+                      },
+                      onRefreshVenues: async () => {
+                        try {
+                          const r = await api.squareSyncVenues(); await refreshAdminVenues();
+                          if (r.created.length) return `Added: ${r.created.join(', ')}.`;
+                          return 'Venues are up to date.';
+                        } catch (err) { throw new Error(liveErrorMessage(err)); }
                       },
                       loadLogins: async () => { try { return (await api.listAdmins()).admins; } catch (err) { throw new Error(liveErrorMessage(err)); } },
                       onAddManager: async (b) => { try { await api.createManager(b); return `Manager ${b.email} added.`; } catch (err) { throw new Error(liveErrorMessage(err)); } },

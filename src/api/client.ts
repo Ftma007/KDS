@@ -217,6 +217,8 @@ export const api = {
 
   // --- Square (Admin) ---
   squareStatus: () => request<SquareStatus>('/square/status', { auth: 'admin' }),
+  squareCompanyLink: () => request<{ url: string; expiresInMinutes: number }>('/square/oauth/company-ticket', { method: 'POST', auth: 'admin' }),
+  squareSyncVenues: () => request<{ created: string[]; linked: string[]; skipped: string[] }>('/square/sync-venues', { method: 'POST', auth: 'admin' }),
   squareConnectLink: () => request<{ url: string; expiresInMinutes: number }>('/square/oauth/ticket', { method: 'POST', auth: 'admin' }),
   squareSetLocation: (locationId: string) => request<{ ok: true }>('/square/location', { method: 'POST', body: { locationId }, auth: 'admin' }),
   squareImportMenu: () => request<{ imported: number; categories: string[]; newCategories: number }>('/square/import-menu', { method: 'POST', auth: 'admin' }),
