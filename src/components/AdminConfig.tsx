@@ -1134,8 +1134,11 @@ function LiveExtrasCards({ extras }: { extras: LiveExtras }) {
 
       <div className={card} id="combo-items-card">
         <h3 className={h3}>Combo Items</h3>
+        <p className="text-xs text-stone-700 font-semibold">
+          Combos made in Square (Item type: Combo) are picked up automatically when the menu is imported. Nothing needs adding here for them.
+        </p>
         <p className="text-xs text-stone-600">
-          One menu item name per line. When a combo is ordered, each of its choices that is a menu item becomes its own item at its own station,
+          Only for a deal built in Square as a normal item with choices (modifiers): one menu item name per line. When a combo is ordered, each of its choices that is a menu item becomes its own item at its own station,
           shown under the combo, and the combo is done when every choice is bumped. Other dishes always keep their extras as extras.
         </p>
         <textarea id="input-combo-items" rows={4} value={comboText} onChange={(e) => { setComboText(e.target.value); setComboPreview(null); }}

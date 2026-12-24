@@ -468,7 +468,7 @@ export default function App() {
     onRefresh: () => squareRun(refreshSquare),
     onImport: () => squareRun(async () => {
       const r = await api.squareImportMenu();
-      setSquareMessage(`${r.imported} menu items imported.${r.newCategories ? ` ${r.newCategories} new categories need a station in Category Routing.` : ''}`);
+      setSquareMessage(`${r.imported} menu items imported.${r.combos ? ` ${r.combos} combo${r.combos === 1 ? '' : 's'} picked up from Square.` : ''}${r.newCategories ? ` ${r.newCategories} new categories need a station in Category Routing.` : ''}`);
       await loadLiveData(false);
     }),
     onDisconnect: () => squareRun(async () => {

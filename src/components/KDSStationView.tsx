@@ -1054,7 +1054,7 @@ export const KDSStationView: React.FC<KDSStationViewProps> = ({
                                   COMBO MEAL PACKAGE
                                 </span>
                                 <h4 className="text-base font-tech font-black tracking-wide leading-tight">
-                                  {comboTitle}
+                                  1x {comboTitle}
                                 </h4>
                               </div>
                             </div>
