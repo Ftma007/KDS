@@ -18,7 +18,7 @@ import {
   createRandomId,
 } from './utils';
 import { POSSimulator } from './components/POSSimulator';
-import { KDSStationView } from './components/KDSStationView';
+import { KDSStationView, KDSStatusLine } from './components/KDSStationView';
 import { ExpeditorView } from './components/ExpeditorView';
 import { PrintersLog } from './components/PrintersLog';
 import { AdminConfig } from './components/AdminConfig';
@@ -191,6 +191,11 @@ export default function App() {
   React.useEffect(() => {
     localStorage.setItem('sufra_kds_screen_role', screenRole);
   }, [screenRole]);
+  // Console Light / Dark (redesign), remembered on this device.
+  const [consoleTheme, setConsoleTheme] = React.useState<'light' | 'dark'>(() => {
+    try { return localStorage.getItem('sufra_console_theme') === 'dark' ? 'dark' : 'light'; } catch { return 'light'; }
+  });
+  React.useEffect(() => { try { localStorage.setItem('sufra_console_theme', consoleTheme); } catch { /* storage unavailable */ } }, [consoleTheme]);
   const [singleViewTab, setSingleViewTab] = React.useState<'kds' | 'expeditor' | 'pos' | 'printers' | 'stock' | 'admin' | 'logs' | 'dashboard'>('kds');
   
   // Internet status (Section 10: Offline Operation and Recovery)
@@ -1519,6 +1524,15 @@ export default function App() {
         </div>
   ) : null;
 
+  // Thin status line on every kitchen screen (redesign): same facts the metrics bar showed.
+  const kdsStatusLine: KDSStatusLine = {
+    venueName: BACKEND_CONFIGURED ? venueName : undefined,
+    online: !isOffline && liveStatus !== 'offline',
+    backendText: !BACKEND_CONFIGURED ? 'Demo' : liveStatus === 'ready' ? 'Backend live' : liveStatus === 'offline' ? 'Backend offline' : 'Connecting',
+    printersText: `Printers ${printers.filter(p => p.status === 'online').length}/${printers.length}`,
+    offlineQueue: offlineBufferQueue.length,
+  };
+
   // --- STATION MODE (Android app): only this screen's own station, full screen ---
   if (isStationApp && !stationAppConsoleOpen) {
     const pairedStation = config.stations.find(s => s.id === activeStationId);
@@ -1576,7 +1590,7 @@ export default function App() {
     };
 
     return (
-      <div className="min-h-screen bg-[#120a09] font-sans text-[#2D1412]" id="station-app">
+      <div className="console min-h-screen" data-theme="light" style={{ background: '#000000' }} id="station-app">
         {!isScreenPaired ? (
           <div className="min-h-screen flex items-center justify-center p-6">
             <div className="bg-white rounded-2xl shadow-xl p-6 w-full max-w-sm space-y-3 text-center">
@@ -1600,45 +1614,55 @@ export default function App() {
         ) : screenRole === 'customer' ? (
           <CustomerDisplay orders={orders} venueName={BACKEND_CONFIGURED ? venueName : undefined} />
         ) : pairedStation ? (
-          <div className="p-2 sm:p-3">
-            {isLivePackingScreen && (uncertainJobs.length > 0 || printState.status === 'offline') && (
-              <div className="space-y-2 mb-2" id="print-alerts">
+          <KDSStationView
+            fullScreen
+            statusLine={kdsStatusLine}
+            alerts={isLivePackingScreen && (uncertainJobs.length > 0 || printState.status === 'offline') ? (
+              <div id="print-alerts" className="space-y-2">
                 {uncertainJobs.map(j => (
-                  <div key={j._id} id={`check-label-${j._id}`} className="bg-rose-50 border-2 border-rose-500 rounded-xl p-3 flex flex-wrap items-center gap-3">
-                    <div className="flex-1 min-w-[220px]">
-                      <p className="text-sm font-tech font-black text-rose-800 uppercase tracking-wider">Check This Label</p>
-                      <p className="text-xs text-rose-900">{j.title}: it may not have printed. Did it come out?</p>
+                  <div key={j._id} id={`check-label-${j._id}`} className="bg-white text-[#111] rounded-[10px] shadow-[0_8px_30px_rgba(0,0,0,.4)] px-4 py-3.5" style={{ borderTop: '6px solid #B3141B' }}>
+                    <p className="text-base font-extrabold" style={{ color: '#B3141B' }}>Check this label</p>
+                    <p className="text-[13px] leading-snug mt-1 mb-3">{j.title}: the printer didn't confirm this printed. Check the printer, then choose.</p>
+                    <div className="flex gap-2">
+                      <button type="button" id={`btn-label-reprint-${j._id}`} onClick={() => resolveUncertain(j._id, 'reprint')}
+                        className="flex-1 h-[42px] rounded-lg bg-[#111] text-white text-sm font-bold cursor-pointer">Reprint</button>
+                      <button type="button" id={`btn-label-mark-printed-${j._id}`} onClick={() => resolveUncertain(j._id, 'mark_printed')}
+                        className="flex-1 h-[42px] rounded-lg border border-[#ccc] text-[#111] text-sm font-bold cursor-pointer">Mark as printed</button>
                     </div>
-                    <button type="button" id={`btn-label-reprint-${j._id}`} onClick={() => resolveUncertain(j._id, 'reprint')}
-                      className="px-3 py-2 rounded-lg bg-rose-600 text-white text-xs font-tech font-bold uppercase tracking-wider cursor-pointer">Reprint</button>
-                    <button type="button" id={`btn-label-mark-printed-${j._id}`} onClick={() => resolveUncertain(j._id, 'mark_printed')}
-                      className="px-3 py-2 rounded-lg border border-rose-400 bg-white text-rose-800 text-xs font-tech font-bold uppercase tracking-wider cursor-pointer">Mark as printed</button>
                   </div>
                 ))}
                 {printState.status === 'offline' && printState.message && (
-                  <div id="printer-status" className="bg-amber-50 border border-amber-400 rounded-xl px-3 py-2 text-xs font-bold text-amber-900">{printState.message}</div>
+                  <div id="printer-status" className="bg-white text-[#111] rounded-[10px] shadow-[0_8px_30px_rgba(0,0,0,.4)] px-4 py-3 text-[13px] font-semibold" style={{ borderTop: '6px solid #F2CB61' }}>{printState.message}</div>
                 )}
               </div>
-            )}
-            <KDSStationView
-              station={pairedStation}
-              orders={orders}
-              menuItems={menuItems}
-              onToggleStock={handleStockToggle}
-              onItemBump={handleItemBump}
-              onPackingItemBump={handlePackingItemBump}
-              onOrderComplete={handleOrderComplete}
-              onOrderRecall={handleOrderRecall}
-              onItemRecall={handleItemRecall}
-              onReprintDocket={handleReprintDocket}
-              onManualReprint={handleManualReprint}
-              currentUserRole={currentUserRole}
-              allStations={config.stations}
-              pendingBumps={pendingBumps}
-              onUndoBump={handleUndoBump}
-              config={config}
-            />
-          </div>
+            ) : undefined}
+            menuExtras={
+              <button
+                type="button"
+                id="btn-station-app-admin"
+                onClick={openScreenSetup}
+                className="w-full h-12 px-3 rounded-lg flex items-center text-[15px] font-semibold cursor-pointer text-left"
+              >
+                Admin
+              </button>
+            }
+            station={pairedStation}
+            orders={orders}
+            menuItems={menuItems}
+            onToggleStock={handleStockToggle}
+            onItemBump={handleItemBump}
+            onPackingItemBump={handlePackingItemBump}
+            onOrderComplete={handleOrderComplete}
+            onOrderRecall={handleOrderRecall}
+            onItemRecall={handleItemRecall}
+            onReprintDocket={handleReprintDocket}
+            onManualReprint={handleManualReprint}
+            currentUserRole={currentUserRole}
+            allStations={config.stations}
+            pendingBumps={pendingBumps}
+            onUndoBump={handleUndoBump}
+            config={config}
+          />
         ) : (
           <div className="min-h-screen flex items-center justify-center p-6">
             <div className="bg-white rounded-2xl shadow-xl p-6 w-full max-w-sm space-y-3 text-center">
@@ -1652,7 +1676,7 @@ export default function App() {
         )}
 
         {/* Small, out-of-the-way Admin access. Staff never need it. */}
-        {isScreenPaired && (
+        {isScreenPaired && !(screenRole === 'station' && pairedStation) && (
           <button
             id="btn-station-app-admin"
             onClick={openScreenSetup}
@@ -1743,193 +1767,127 @@ export default function App() {
     );
   }
 
-  return (
-    <div className="min-h-screen bg-[#F8F3EA] flex flex-col text-[#2D1412] font-sans" id="app-viewport">
-      
-      {/* 1. TOP STATUS UTILITY HEADER */}
-      <header className="bg-[#3F1C1A] text-[#EDD7A1] border-b border-[#454024] px-6 py-4 flex flex-col md:flex-row justify-between items-center gap-4 shadow-md" id="header">
-        <div className="flex items-center gap-3">
-          <div className="p-2.5 bg-[#E5A330] text-[#3F1C1A] rounded-xl shadow-sm">
-            <MonitorPlay className="h-6 w-6 stroke-[2.5]" />
-          </div>
-          <div>
-            <h1 className="text-lg font-display uppercase tracking-wider text-[#EDD7A1] flex items-center gap-2 font-extrabold">
-              {BACKEND_CONFIGURED && venueName ? `${venueName} KDS` : 'Sufra KDS & POS'}
-            </h1>
-            <p className="text-[10px] text-[#EDD7A1]/80 font-mono tracking-widest uppercase font-bold">
-              {BACKEND_CONFIGURED ? 'Kitchen Display System' : 'Lebanese & Afghan Kitchen • Local KDS Node • Webhooks Connected'}
-            </p>
-          </div>
-        </div>
+  // Console (redesign): one menu down the left side, like Square's Dashboard. Same screens as the old tabs.
+  type NavKey = 'kds' | 'dashboard' | 'expeditor' | 'pos' | 'printers' | 'stock' | 'admin' | 'logs' | 'customer' | 'split';
+  const navActive: NavKey = activeWorkspaceTab === 'single' ? (singleViewTab === 'dashboard' ? 'dashboard' : singleViewTab) : activeWorkspaceTab;
+  const goNav = (k: NavKey) => {
+    if (k === 'split' || k === 'customer' || k === 'dashboard') { setActiveWorkspaceTab(k); return; }
+    setActiveWorkspaceTab('single');
+    setSingleViewTab(k);
+  };
+  const navItems: { key: NavKey; id: string; label: string }[] = [
+    { key: 'kds', id: 'btn-single-kds', label: 'Kitchen screens' },
+    { key: 'dashboard', id: 'btn-tab-dashboard', label: 'Operations dashboard' },
+    { key: 'expeditor', id: 'btn-single-expeditor', label: 'Expeditor' },
+    { key: 'pos', id: 'btn-single-pos', label: 'Order entry' },
+    { key: 'printers', id: 'btn-single-printers', label: 'Printers' },
+    { key: 'stock', id: 'btn-single-stock', label: 'Menu & stock' },
+    { key: 'admin', id: 'btn-single-admin', label: 'Server Admin' },
+    { key: 'logs', id: 'btn-single-logs', label: 'Audit logs' },
+    { key: 'customer', id: 'btn-tab-customer', label: 'Customer display' },
+    { key: 'split', id: 'btn-tab-split', label: 'Side-by-side simulator' },
+  ];
 
-        {/* System Health Indicators */}
-        <div className="flex flex-wrap items-center gap-3 text-xs">
-          {/* Internet Status Toggle */}
+  return (
+    <div className="console h-screen flex overflow-hidden" data-theme={consoleTheme} id="app-viewport">
+      {/* Left menu */}
+      <aside className="w-[232px] shrink-0 h-full flex flex-col border-r overflow-y-auto" style={{ background: 'var(--c-side)', borderColor: 'var(--c-line)' }} id="header">
+        <div className="px-[18px] pt-[18px] pb-2.5">
+          <div className="text-[17px] font-extrabold leading-tight" style={{ color: 'var(--c-text)' }}>
+            {BACKEND_CONFIGURED && venueName ? `${venueName} KDS` : 'Kitchen Display'}
+          </div>
+          {isAdminMode && BACKEND_CONFIGURED && adminVenues.length > 0 && (
+            <label className="block mt-3">
+              <span className="block text-[11px] font-bold tracking-[.05em] mb-1" style={{ color: 'var(--c-sub)' }}>VENUE</span>
+              <select
+                id="select-admin-venue"
+                value={getAdminVenueId() || ''}
+                onChange={(e) => switchAdminVenue(e.target.value)}
+                title="Venue you are working on: changes apply to this venue only"
+                className="w-full h-10 rounded-lg px-2.5 text-sm font-semibold cursor-pointer border"
+                style={{ background: 'var(--c-surface)', color: 'var(--c-text)', borderColor: 'var(--c-line)' }}
+              >
+                {adminVenues.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
+              </select>
+            </label>
+          )}
+        </div>
+        <nav className="px-2.5 flex flex-col gap-0.5" id="workspace-controls">
+          {navItems.map(item => (
+            <button
+              key={item.key}
+              type="button"
+              id={item.id}
+              onClick={() => goNav(item.key)}
+              className="h-11 px-3 rounded-lg text-left text-[15px] font-semibold cursor-pointer"
+              style={{ background: navActive === item.key ? 'var(--c-on)' : 'transparent', color: 'var(--c-text)' }}
+            >
+              {item.label}
+            </button>
+          ))}
+        </nav>
+        <div className="mt-auto px-[18px] pt-4 pb-4 space-y-1.5 text-xs" style={{ color: 'var(--c-sub)' }} id="metrics-bar">
           <button
+            type="button"
             id="btn-toggle-internet"
             onClick={handleToggleInternet}
-            className={`px-3 py-1.5 rounded-lg border font-mono text-[9px] font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
-              isOffline
-                ? 'bg-rose-950/60 border-rose-700 text-rose-300 hover:bg-rose-900'
-                : 'bg-[#454024] border-[#E5A330]/40 text-[#EDD7A1] hover:bg-[#454024]/80'
-            }`}
+            title={BACKEND_CONFIGURED ? 'Internet connection' : 'Demo: simulate losing the internet (orders are buffered)'}
+            className="flex items-center gap-1.5 cursor-pointer text-left"
           >
-            {isOffline ? (
-              <>
-                <WifiOff className="h-3.5 w-3.5 text-rose-400" /> NET: OFFLINE (BUFFERED)
-              </>
-            ) : (
-              <>
-                <Wifi className="h-3.5 w-3.5 text-[#E5A330]" /> NET: ONLINE
-              </>
-            )}
+            <span className="w-2 h-2 rounded-full" style={{ background: isOffline ? '#B3141B' : '#22a35a' }} />
+            <span>{isOffline ? 'Offline (buffered)' : 'Online'}</span>
+            <span>·</span>
+            <span id="backend-connection-status" title={isBackendConnected ? 'Connected to the live backend, using real data.' : 'Backend not reachable, running on local demo data.'}>
+              {isBackendConnected ? 'Backend live' : 'Demo data'}
+            </span>
           </button>
-
-          {/* Backend Connectivity Indicator — separate from the simulated internet
-              toggle above, which only affects Square order buffering. This shows
-              whether the REAL backend (once deployed) is actually reachable. */}
-          <span
-            id="backend-connection-status"
-            title={isBackendConnected ? 'Connected to the live backend — using real data.' : 'Backend not reachable — running on local demo data.'}
-            className={`px-3 py-1.5 rounded-lg border font-mono text-[9px] font-bold flex items-center gap-1.5 ${
-              isBackendConnected
-                ? 'bg-emerald-950/40 border-emerald-700 text-emerald-300'
-                : 'bg-stone-800 border-stone-700 text-stone-400'
-            }`}
-          >
-            {isBackendConnected ? 'BACKEND: LIVE' : 'BACKEND: DEMO DATA'}
-          </span>
-
-          {/* Device Identity: no per-staff login. Either paired-and-open, or Admin Mode. */}
-          {isAdminMode ? (
-            <div className="flex items-center bg-[#E5A330]/20 border border-[#E5A330] rounded-lg px-2.5 py-1.5 gap-2">
-              <ShieldCheck className="h-3.5 w-3.5 text-[#E5A330]" />
-              <span className="text-[9px] text-[#EDD7A1] uppercase font-mono font-bold">{BACKEND_CONFIGURED && adminRole === 'manager' ? 'Manager' : 'Admin Mode — full access'}</span>
-              {BACKEND_CONFIGURED && adminVenues.length > 0 && (
-                <select
-                  id="select-admin-venue"
-                  value={getAdminVenueId() || ''}
-                  onChange={(e) => switchAdminVenue(e.target.value)}
-                  title="Venue you are working on: changes apply to this venue only"
-                  className="bg-[#2D1412] border border-[#E5A330] text-[#EDD7A1] text-[10px] font-mono font-bold rounded px-1.5 py-0.5 cursor-pointer"
-                >
-                  {adminVenues.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
-                </select>
-              )}
+          <div>Printers {printers.filter(p => p.status === 'online').length}/{printers.length} · Offline queue {offlineBufferQueue.length}</div>
+          <div>{orders.filter(o => o.status !== 'completed').length} active · {orders.filter(o => o.status === 'completed').length} completed</div>
+          <div className="flex gap-1.5 pt-1.5">
+            <button
+              type="button"
+              id="btn-console-theme"
+              onClick={() => setConsoleTheme(th => th === 'dark' ? 'light' : 'dark')}
+              className="flex-1 h-9 rounded-lg text-[13px] font-semibold cursor-pointer"
+              style={{ background: 'var(--c-chip)', color: 'var(--c-text)' }}
+            >
+              {consoleTheme === 'dark' ? 'Light' : 'Dark'}
+            </button>
+            {isAdminMode ? (
               <button
+                type="button"
                 id="btn-admin-logout"
                 onClick={handleAdminLogout}
-                className="text-[9px] font-mono font-bold text-[#E5A330] underline hover:text-white cursor-pointer"
+                className="flex-1 h-9 rounded-lg text-[13px] font-semibold cursor-pointer"
+                style={{ background: 'var(--c-chip)', color: 'var(--c-text)' }}
               >
-                Log Out
+                Log out
               </button>
-            </div>
-          ) : (
-            <div className="flex items-center bg-[#2D1412] border border-[#454024] rounded-lg px-2.5 py-1.5 gap-2">
-              <User className="h-3.5 w-3.5 text-[#EDD7A1]/60" />
-              <span className="text-[9px] text-[#EDD7A1]/70 uppercase font-mono font-bold">
-                This device: no login required
-              </span>
+            ) : (
               <button
+                type="button"
                 id="btn-admin-login-open"
                 onClick={() => setShowAdminLogin(true)}
-                className="text-[9px] font-mono font-bold text-[#E5A330] underline hover:text-white cursor-pointer"
+                className="flex-1 h-9 rounded-lg text-[13px] font-semibold cursor-pointer"
+                style={{ background: 'var(--c-primary)', color: 'var(--c-on-primary)' }}
               >
                 Admin Login
               </button>
-            </div>
-          )}
+            )}
+          </div>
+          <div className="pt-0.5">
+            {isAdminMode ? (BACKEND_CONFIGURED && adminRole === 'manager' ? 'Manager' : 'Admin mode, full access') : 'This device: no login required'}
+          </div>
         </div>
-      </header>
+      </aside>
 
       {/* ADMIN LOGIN MODAL — the only login screen in the whole system */}
       {adminLoginModal}
       {liveBanner}
 
-      {/* 2. LIVE METRICS BAR */}
-      <section className="bg-[#EDD7A1]/30 border-b border-[#EDD7A1] px-6 py-3 grid grid-cols-2 md:grid-cols-4 gap-4" id="metrics-bar">
-        <div className="flex items-center gap-2">
-          <TrendingUp className="h-4 w-4 text-[#E5A330]" />
-          <span className="text-xs text-[#3F1C1A] font-mono font-bold">
-            ACTIVE ORDERS: <strong className="text-[#3F1C1A] font-black">{orders.filter(o => o.status !== 'completed').length}</strong>
-          </span>
-        </div>
-        <div className="flex items-center gap-2">
-          <PackageCheck className="h-4 w-4 text-[#426998]" />
-          <span className="text-xs text-[#3F1C1A] font-mono font-bold">
-            COMPLETED: <strong className="text-[#3F1C1A] font-black">{orders.filter(o => o.status === 'completed').length}</strong>
-          </span>
-        </div>
-        <div className="flex items-center gap-2">
-          <PrinterIcon className="h-4 w-4 text-[#426998]" />
-          <span className="text-xs text-[#3F1C1A] font-mono font-bold">
-            PRINTERS: <strong className="text-[#3F1C1A] font-black">{printers.filter(p => p.status === 'online').length}/{printers.length}</strong>
-          </span>
-        </div>
-        <div className="flex items-center gap-2">
-          <Database className="h-4 w-4 text-[#E5A330] animate-pulse" />
-          <span className="text-xs text-[#3F1C1A] font-mono font-bold">
-            OFFLINE QUEUE: <strong className="text-[#3F1C1A] font-black">{offlineBufferQueue.length}</strong>
-          </span>
-        </div>
-      </section>
-
-      {/* 3. WORKSPACE PERSPECTIVE TOGGLE */}
-      <div className="bg-[#F8F3EA] border-b border-[#EDD7A1] px-6 py-3 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3" id="workspace-controls">
-        <div className="flex flex-wrap gap-2">
-          <button
-            id="btn-tab-split"
-            onClick={() => setActiveWorkspaceTab('split')}
-            className={`px-3.5 py-1.5 rounded-lg text-xs font-tech font-bold flex items-center gap-1.5 transition-all cursor-pointer border ${
-              activeWorkspaceTab === 'split'
-                ? 'bg-[#3F1C1A] text-[#EDD7A1] border-[#3F1C1A] shadow-sm'
-                : 'bg-white text-[#3F1C1A] border-[#EDD7A1] hover:bg-[#EDD7A1]/20'
-            }`}
-          >
-            <LayoutGrid className="h-3.5 w-3.5 text-[#E5A330]" /> SIDE-BY-SIDE SIMULATOR
-          </button>
-          <button
-            id="btn-tab-single"
-            onClick={() => setActiveWorkspaceTab('single')}
-            className={`px-3.5 py-1.5 rounded-lg text-xs font-tech font-bold flex items-center gap-1.5 transition-all cursor-pointer border ${
-              activeWorkspaceTab === 'single'
-                ? 'bg-[#3F1C1A] text-[#EDD7A1] border-[#3F1C1A] shadow-sm'
-                : 'bg-white text-[#3F1C1A] border-[#EDD7A1] hover:bg-[#EDD7A1]/20'
-            }`}
-          >
-            <MonitorPlay className="h-3.5 w-3.5 text-[#E5A330]" /> SINGLE DEVICE SCREEN
-          </button>
-          <button
-            id="btn-tab-dashboard"
-            onClick={() => setActiveWorkspaceTab('dashboard')}
-            className={`px-3.5 py-1.5 rounded-lg text-xs font-tech font-bold flex items-center gap-1.5 transition-all cursor-pointer border ${
-              activeWorkspaceTab === 'dashboard'
-                ? 'bg-[#3F1C1A] text-[#EDD7A1] border-[#3F1C1A] shadow-sm'
-                : 'bg-white text-[#3F1C1A] border-[#EDD7A1] hover:bg-[#EDD7A1]/20'
-            }`}
-          >
-            <TrendingUp className="h-3.5 w-3.5 text-[#E5A330]" /> OPERATIONS DASHBOARD
-          </button>
-          <button
-            id="btn-tab-customer"
-            onClick={() => setActiveWorkspaceTab('customer')}
-            className={`px-3.5 py-1.5 rounded-lg text-xs font-tech font-bold flex items-center gap-1.5 transition-all cursor-pointer border ${
-              activeWorkspaceTab === 'customer'
-                ? 'bg-[#3F1C1A] text-[#EDD7A1] border-[#3F1C1A] shadow-sm'
-                : 'bg-white text-[#3F1C1A] border-[#EDD7A1] hover:bg-[#EDD7A1]/20'
-            }`}
-          >
-            <Sparkles className="h-3.5 w-3.5 text-[#E5A330]" /> CUSTOMER ORDER DISPLAY
-          </button>
-        </div>
-
-        <div className="text-[10px] font-mono font-bold text-[#454024] uppercase tracking-wider">
-          {BACKEND_CONFIGURED ? `${venueName || 'Kitchen'} Operations Console` : 'Sufra Kitchen Operations Console'}
-        </div>
-      </div>
-
+      <div className="flex-1 min-w-0 h-full overflow-y-auto" style={{ background: 'var(--c-bg)', color: 'var(--c-text)' }}>
       {/* 4. MAIN WORKSPACE CONTAINER */}
-      <main className="flex-1 p-6" id="workspace-viewport">
+      <main className={activeWorkspaceTab === 'single' && singleViewTab === 'kds' ? 'p-0' : 'p-6'} id="workspace-viewport">
         
         {/* --- PERSPECTIVE A: SPLIT SCREEN (EXCELLENT FOR INSTANT DEMOING) --- */}
         {activeWorkspaceTab === 'split' && (
@@ -2026,6 +1984,7 @@ export default function App() {
                     pendingBumps={pendingBumps}
                     onUndoBump={handleUndoBump}
                     config={config}
+                    statusLine={kdsStatusLine}
                   />
                 </div>
               )}
@@ -2035,92 +1994,17 @@ export default function App() {
 
         {/* --- PERSPECTIVE B: SINGLE FULLSCREEN SIMULATION --- */}
         {activeWorkspaceTab === 'single' && (
-          <div className="space-y-6">
+          <div>
             
-            {/* Workspace tabs */}
-            <div className="flex flex-wrap gap-1.5 border-b border-stone-200 pb-4" id="workspace-tabs-group">
-              <button
-                id="btn-single-dashboard"
-                onClick={() => setSingleViewTab('dashboard')}
-                className={`px-3 py-2 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer border transition-all ${
-                  singleViewTab === 'dashboard' ? 'bg-brand-orange text-white border-brand-orange shadow-sm' : 'bg-white text-stone-600 border-stone-200 hover:bg-stone-50'
-                }`}
-              >
-                <TrendingUp className="h-3.5 w-3.5" /> Operations Dashboard
-              </button>
-              <button
-                id="btn-single-pos"
-                onClick={() => setSingleViewTab('pos')}
-                className={`px-3 py-2 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer border transition-all ${
-                  singleViewTab === 'pos' ? 'bg-brand-orange text-white border-brand-orange shadow-sm' : 'bg-white text-stone-600 border-stone-200 hover:bg-stone-50'
-                }`}
-              >
-                <Tag className="h-3.5 w-3.5" /> Order Entry (POS)
-              </button>
-              <button
-                id="btn-single-kds"
-                onClick={() => setSingleViewTab('kds')}
-                className={`px-3 py-2 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer border transition-all ${
-                  singleViewTab === 'kds' ? 'bg-brand-orange text-white border-brand-orange shadow-sm' : 'bg-white text-stone-600 border-stone-200 hover:bg-stone-50'
-                }`}
-              >
-                <LayoutGrid className="h-3.5 w-3.5" /> Kitchen & Packing KDS
-              </button>
-              <button
-                id="btn-single-expeditor"
-                onClick={() => setSingleViewTab('expeditor')}
-                className={`px-3 py-2 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer border transition-all ${
-                  singleViewTab === 'expeditor' ? 'bg-brand-orange text-white border-brand-orange shadow-sm' : 'bg-white text-stone-600 border-stone-200 hover:bg-stone-50'
-                }`}
-              >
-                <Settings className="h-3.5 w-3.5" /> Expeditor & Handoff Logs
-              </button>
-              <button
-                id="btn-single-printers"
-                onClick={() => setSingleViewTab('printers')}
-                className={`px-3 py-2 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer border transition-all ${
-                  singleViewTab === 'printers' ? 'bg-brand-orange text-white border-brand-orange shadow-sm' : 'bg-white text-stone-600 border-stone-200 hover:bg-stone-50'
-                }`}
-              >
-                <PrinterIcon className="h-3.5 w-3.5" /> Spoolers & Printers
-              </button>
-              <button
-                id="btn-single-stock"
-                onClick={() => setSingleViewTab('stock')}
-                className={`px-3 py-2 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer border transition-all ${
-                  singleViewTab === 'stock' ? 'bg-brand-orange text-white border-brand-orange shadow-sm' : 'bg-white text-stone-600 border-stone-200 hover:bg-stone-50'
-                }`}
-              >
-                <PackageCheck className="h-3.5 w-3.5" /> Menu & Stock Controls
-              </button>
-              <button
-                id="btn-single-admin"
-                onClick={() => setSingleViewTab('admin')}
-                className={`px-3 py-2 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer border transition-all ${
-                  singleViewTab === 'admin' ? 'bg-brand-orange text-white border-brand-orange shadow-sm' : 'bg-white text-stone-600 border-stone-200 hover:bg-stone-50'
-                }`}
-              >
-                <Settings className="h-3.5 w-3.5" /> Server Admin
-              </button>
-              <button
-                id="btn-single-logs"
-                onClick={() => setSingleViewTab('logs')}
-                className={`px-3 py-2 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer border transition-all ${
-                  singleViewTab === 'logs' ? 'bg-brand-orange text-white border-brand-orange shadow-sm' : 'bg-white text-stone-600 border-stone-200 hover:bg-stone-50'
-                }`}
-              >
-                <Database className="h-3.5 w-3.5" /> Audit Security Logs
-              </button>
-            </div>
-
             {/* Render single panel content */}
-            <div className="bg-white border border-stone-200 rounded-2xl p-6 shadow-sm">
+            <div className={singleViewTab === 'kds' ? '' : 'console-panel'}>
               {singleViewTab === 'dashboard' && (
                 <KitchenDashboard
                   orders={orders}
                   stations={config.stations}
                   menuItems={menuItems}
                   onSimulateRush={handleSimulateRush}
+                  consoleTheme={consoleTheme}
                   isOffline={isOffline}
                   currentUserRole={currentUserRole}
                 />
@@ -2140,24 +2024,7 @@ export default function App() {
               ))}
 
               {singleViewTab === 'kds' && (
-                <div className="space-y-4">
-                  <div className="flex gap-1.5 border-b border-stone-100 pb-3">
-                    {config.stations.map((st) => (
-                      <button
-                        id={`btn-single-station-${st.id}`}
-                        key={st.id}
-                        onClick={() => setActiveStationId(st.id)}
-                        className={`px-3 py-1.5 text-xs font-mono font-bold rounded-lg border transition-all cursor-pointer ${
-                          activeStationId === st.id
-                            ? 'bg-stone-900 border-stone-900 text-white shadow-sm'
-                            : 'bg-stone-50 border-stone-200 text-stone-600 hover:bg-stone-100 hover:text-stone-900'
-                        }`}
-                      >
-                        {st.name}
-                      </button>
-                    ))}
-                  </div>
-
+                <div>
                   {config.stations.find(s => s.id === activeStationId) && (
                     <KDSStationView
                       station={config.stations.find(s => s.id === activeStationId)!}
@@ -2176,6 +2043,26 @@ export default function App() {
                       pendingBumps={pendingBumps}
                       onUndoBump={handleUndoBump}
                       config={config}
+                      statusLine={kdsStatusLine}
+                      fullScreen
+                      menuExtras={
+                        <>
+                          <div className="px-3 pt-1 pb-1 text-[11px] font-bold tracking-[.05em] opacity-70">STATION</div>
+                          {config.stations.map((st) => (
+                            <button
+                              key={st.id}
+                              type="button"
+                              id={`btn-single-station-${st.id}`}
+                              onClick={() => setActiveStationId(st.id)}
+                              className="w-full h-11 px-3 rounded-lg flex items-center justify-between text-[15px] font-semibold cursor-pointer text-left"
+                              style={activeStationId === st.id ? { background: 'rgba(127,127,127,.18)' } : undefined}
+                            >
+                              <span>{st.name}</span>
+                              {activeStationId === st.id && <span className="text-[13px] font-medium opacity-70">Showing</span>}
+                            </button>
+                          ))}
+                        </>
+                      }
                     />
                   )}
                 </div>
@@ -2388,12 +2275,13 @@ export default function App() {
 
         {/* --- PERSPECTIVE C: TOP-LEVEL OPERATIONS DASHBOARD --- */}
         {activeWorkspaceTab === 'dashboard' && (
-          <div className="bg-white border border-stone-200 rounded-2xl p-6 shadow-sm">
+          <div>
             <KitchenDashboard
               orders={orders}
               stations={config.stations}
               menuItems={menuItems}
               onSimulateRush={handleSimulateRush}
+                  consoleTheme={consoleTheme}
               isOffline={isOffline}
               currentUserRole={currentUserRole}
             />
@@ -2416,16 +2304,7 @@ export default function App() {
         </button>
       )}
 
-      {/* FOOTER DOCS GUIDE BRIEF */}
-      <footer className="bg-white border-t border-stone-200 px-6 py-5 flex flex-col md:flex-row justify-between items-center text-xs text-stone-500 gap-3" id="footer-copyright">
-        <div className="flex items-center gap-2">
-          <BookOpen className="h-4 w-4 text-stone-400" />
-          <span>Kitchen Management System • {BACKEND_CONFIGURED ? 'Live kitchen display, connected to Square.' : 'Resilient off-grid thermal print spooler & live sync sandbox.'}</span>
-        </div>
-        <div>
-          <span>Restaurant Operations Control Engine © 2026</span>
-        </div>
-      </footer>
+      </div>
     </div>
   );
 }

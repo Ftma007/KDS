@@ -92,45 +92,26 @@ export const ExpeditorView: React.FC<ExpeditorViewProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Unified Header Info */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center bg-[#3F1C1A] text-[#EDD7A1] border border-[#454024] rounded-xl p-5 gap-4 shadow-md">
+      {/* Header (redesign): title with an Active / Completed switch */}
+      <div className="flex flex-wrap items-center gap-4">
         <div>
-          <div className="flex items-center gap-2">
-            <Shield className="h-5 w-5 text-[#E5A330]" />
-            <h2 className="text-base font-tech font-extrabold uppercase tracking-wider text-[#EDD7A1]">
-              Expeditor & Packing Pass Control
-            </h2>
-            <span className="text-[9px] font-mono bg-[#E5A330] text-[#3F1C1A] px-2 py-0.5 rounded font-extrabold uppercase">
-              FINAL PACKING HUB
-            </span>
-          </div>
-          <p className="text-xs text-[#EDD7A1]/80 mt-1">
-            Unified pass: Monitor cross-station preparation, verify combo packages, reprint sticky labels, recall items for remakes, and finalize order handoffs.
-          </p>
+          <h1 className="text-[26px] font-extrabold leading-tight">Expeditor</h1>
+          <p className="text-sm text-stone-500 mt-1">Check every station's progress, reprint labels, recall items and finish orders at the pass.</p>
         </div>
-
-        <div className="flex gap-2">
+        <div className="ml-auto flex rounded-lg p-[3px] bg-stone-100">
           <button
             id="tab-exp-active"
             onClick={() => setActiveTab('active')}
-            className={`px-3 py-1.5 font-tech text-xs font-bold rounded-lg border transition-all cursor-pointer uppercase ${
-              activeTab === 'active'
-                ? 'bg-[#E5A330] border-[#E5A330] text-[#3F1C1A] shadow-sm font-extrabold'
-                : 'bg-[#2A1312] border-[#454024] text-[#EDD7A1] hover:bg-[#3F1C1A]'
-            }`}
+            className={`h-9 px-4 rounded-md text-sm font-semibold cursor-pointer ${activeTab === 'active' ? 'bg-white text-stone-900' : 'text-stone-500'}`}
           >
-            Active Tickets ({activeOrders.length})
+            Active ({activeOrders.length})
           </button>
           <button
             id="tab-exp-history"
             onClick={() => setActiveTab('history')}
-            className={`px-3 py-1.5 font-tech text-xs font-bold rounded-lg border transition-all cursor-pointer uppercase ${
-              activeTab === 'history'
-                ? 'bg-[#E5A330] border-[#E5A330] text-[#3F1C1A] shadow-sm font-extrabold'
-                : 'bg-[#2A1312] border-[#454024] text-[#EDD7A1] hover:bg-[#3F1C1A]'
-            }`}
+            className={`h-9 px-4 rounded-md text-sm font-semibold cursor-pointer ${activeTab === 'history' ? 'bg-white text-stone-900' : 'text-stone-500'}`}
           >
-            Completed History ({completedOrders.length})
+            Completed ({completedOrders.length})
           </button>
         </div>
       </div>

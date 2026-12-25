@@ -262,20 +262,72 @@ export const AdminConfig: React.FC<AdminConfigProps> = ({
     setNewPrinterName('');
   };
 
+  // Server Admin sections (redesign). Only sections this system has are listed.
+  const adminGroups: { name: string; items: { key: string; label: string; blurb: string }[] }[] = [
+    { name: 'BUSINESS', items: [
+      ...(liveExtras?.venues ? [{ key: 'venues', label: 'Venues', blurb: 'Connect a Square business and each of its locations becomes a venue, with its menu. Refresh venues adds new locations.' }] : []),
+      ...(liveExtras?.venues && liveExtras.venues.role === 'owner' ? [{ key: 'managers', label: 'Manager logins', blurb: 'A manager only sees the venues you tick. Switching a login off locks it out straight away.' }] : []),
+      ...(liveExtras?.venues?.platformAdmin ? [{ key: 'companies', label: 'Companies', blurb: 'Another business using the KDS gets its own owner login, venues and managers, completely separate.' }] : []),
+      ...(liveExtras ? [{ key: 'password', label: 'Change admin password', blurb: 'At least 10 characters.' }] : []),
+    ] },
+    { name: 'SQUARE', items: [
+      ...(square ? [{ key: 'square', label: 'Square', blurb: 'Connect this venue\u2019s Square business so its orders come straight to the screens.' }] : []),
+      ...(liveExtras ? [{ key: 'oos', label: 'Out of stock in Square', blurb: 'When on, marking an item out of stock on the KDS also marks it sold out in Square, and back in stock makes it available again.' }] : []),
+      ...(liveExtras ? [{ key: 'combos', label: 'Combo items', blurb: 'Combos made in Square are picked up automatically. This list is only for deals made with modifiers.' }] : []),
+    ] },
+    { name: 'KITCHEN', items: [
+      { key: 'stations', label: 'Kitchen stations', blurb: 'Station names, printer, colour, label printing, other stations\u2019 items, independent bumping, and order on screen.' },
+      { key: 'category', label: 'Category routing', blurb: 'Which station or stations each Square category goes to.' },
+      { key: 'items', label: 'Item routing', blurb: 'What each station shows: tick categories, or open one to tick single items.' },
+      { key: 'timing', label: 'Timing & undo', blurb: 'How long a bump can be undone before stickers print and the customer screen updates.' },
+      { key: 'empty', label: 'Empty orders', blurb: 'How orders with nothing for a station show on that station\u2019s screen.' },
+      ...(onClearActiveOrders ? [{ key: 'orders', label: 'Current orders', blurb: 'Clear every order on the screens without printing anything.' }] : []),
+    ] },
+    { name: 'PRINTING', items: [
+      ...(printerSetup ? [{ key: 'printerconn', label: 'Printer connection', blurb: 'Where the Packing & Pass app prints: each printer\u2019s network address and paper.' }] : []),
+      { key: 'printers', label: 'Printers', blurb: 'The printers this venue has, and which kind each one is.' },
+    ] },
+    ...(liveExtras ? [
+      { name: 'ALERTS', items: [{ key: 'alerts', label: 'Make-time alerts', blurb: 'Email someone when an order takes too long at a station, and the account the alerts are sent from.' }] },
+      { name: 'SCREENS', items: [{ key: 'screens', label: 'Screens', blurb: 'The screens paired to this venue. Unpair one to stop it showing orders.' }] },
+    ] : []),
+  ].filter(g => g.items.length > 0);
+  const allSections = adminGroups.flatMap(g => g.items);
+  const [section, setSection] = React.useState<string>(() => (square ? 'square' : 'stations'));
+  const currentSection = allSections.find(x => x.key === section) || allSections[0];
+  const inSection = (k: string | string[]) => ([] as string[]).concat(k).includes(currentSection.key);
+  const venueLabel = liveExtras?.venues?.list.find(x => x.id === liveExtras.venues!.currentId)?.name || '';
+
   return (
-    <div className="space-y-6">
-      {/* Header Info */}
-      <div className="flex justify-between items-center bg-stone-50 border border-stone-200 rounded-xl p-5">
-        <div className="space-y-1">
-          <h2 className="text-base font-display font-bold text-stone-900 flex items-center gap-2 uppercase tracking-wide">
-            <Settings className="h-4.5 w-4.5 text-brand-orange" />
-            Local Server & Routing Config
-          </h2>
-          <p className="text-xs text-stone-500 mt-1">
-            Control the routing business logic of your kitchen. Updates sync instantly to all screen kiosks over the local network.
-          </p>
-        </div>
+    <div className="flex gap-0 -m-6 min-h-[calc(100vh)]" id="server-admin">
+      {/* Server Admin sections (redesign): every setting kept, grouped like Square's Dashboard */}
+      <div className="w-[240px] shrink-0 border-r px-2.5 py-[18px] overflow-y-auto" style={{ borderColor: 'var(--c-line)' }} id="admin-sections">
+        <div className="text-xl font-extrabold px-2 pb-2.5">Server Admin</div>
+        {adminGroups.map(g => (
+          <div key={g.name}>
+            <div className="text-[11px] font-extrabold tracking-[.05em] px-2 pt-2.5 pb-1" style={{ color: 'var(--c-sub)' }}>{g.name}</div>
+            {g.items.map(it => (
+              <button
+                key={it.key}
+                type="button"
+                id={`btn-admin-section-${it.key}`}
+                onClick={() => setSection(it.key)}
+                className="block w-full text-left h-9 px-2 rounded-md text-[13px] font-semibold cursor-pointer"
+                style={{ background: section === it.key ? 'var(--c-on)' : 'transparent', color: 'var(--c-text)' }}
+              >
+                {it.label}
+              </button>
+            ))}
+          </div>
+        ))}
       </div>
+
+      <div className="flex-1 min-w-0 px-7 py-[22px] space-y-4 max-w-[820px]">
+        <div>
+          {venueLabel && <div className="text-xs mb-1" style={{ color: 'var(--c-sub)' }} id="admin-section-venue">Applies to {venueLabel} only</div>}
+          <h1 className="text-[26px] font-extrabold leading-tight" id="admin-section-title">{currentSection.label}</h1>
+          <p className="text-sm mt-1 leading-relaxed max-w-[640px]" style={{ color: 'var(--c-sub)' }}>{currentSection.blurb}</p>
+        </div>
 
       {successMessage && (
         <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 p-3.5 rounded-xl text-xs font-mono text-center shadow-xs font-bold">
@@ -285,7 +337,7 @@ export const AdminConfig: React.FC<AdminConfigProps> = ({
 
       {/* Square connection (live system only) */}
       {square && (
-        <div className="bg-white border border-stone-200 rounded-xl p-5 space-y-3 shadow-sm" id="square-card">
+        <div hidden={!inSection('square')} className="bg-white border border-stone-200 rounded-xl p-5 space-y-3 shadow-sm" id="square-card">
           <div className="flex items-center justify-between gap-3">
             <h3 className="text-sm font-display font-bold text-stone-850 uppercase tracking-wide">Square</h3>
             <span className={`text-[9px] font-mono font-black px-1.5 py-0.5 rounded border uppercase ${
@@ -360,7 +412,7 @@ export const AdminConfig: React.FC<AdminConfigProps> = ({
 
       {/* Printer connection (live system only): where the Packing & Pass app prints */}
       {printerSetup && (
-        <div className="bg-white border border-stone-200 rounded-xl p-5 space-y-3 shadow-sm" id="printer-connection-card">
+        <div hidden={!inSection('printerconn')} className="bg-white border border-stone-200 rounded-xl p-5 space-y-3 shadow-sm" id="printer-connection-card">
           <h3 className="text-sm font-display font-bold text-stone-850 uppercase tracking-wide">Printer Connection</h3>
           <p className="text-xs text-stone-600">
             The Packing & Pass screen prints stickers and order tickets straight to this printer over the shop network.
@@ -374,12 +426,12 @@ export const AdminConfig: React.FC<AdminConfigProps> = ({
         </div>
       )}
 
-      {liveExtras?.venues && <VenueCards v={liveExtras.venues} />}
-      {liveExtras && <LiveExtrasCards extras={liveExtras} />}
+      {liveExtras?.venues && <VenueCards v={liveExtras.venues} section={section} />}
+      {liveExtras && <LiveExtrasCards extras={liveExtras} section={section} />}
 
       {/* Current orders (live system only): clear everything on the screens without printing */}
       {onClearActiveOrders && (
-        <div className="bg-white border border-stone-200 rounded-xl p-5 space-y-3 shadow-sm" id="clear-orders-card">
+        <div hidden={!inSection('orders')} className="bg-white border border-stone-200 rounded-xl p-5 space-y-3 shadow-sm" id="clear-orders-card">
           <h3 className="text-sm font-display font-bold text-stone-850 uppercase tracking-wide">Current Orders</h3>
           <p className="text-xs text-stone-600">
             Clears every current order from all screens without printing anything, and cancels anything still waiting to print.
@@ -400,7 +452,7 @@ export const AdminConfig: React.FC<AdminConfigProps> = ({
 
       {/* Item routing (live system only): paste the section lists */}
       {itemRouting && (
-        <div className="bg-white border border-stone-200 rounded-xl p-5 space-y-3 shadow-sm" id="item-routing-card">
+        <div hidden={!inSection('items')} className="bg-white border border-stone-200 rounded-xl p-5 space-y-3 shadow-sm" id="item-routing-card">
           <h3 className="text-sm font-display font-bold text-stone-850 uppercase tracking-wide">Item Routing</h3>
           <p className="text-xs text-stone-600">
             Paste section lists: a line like <span className="font-mono">Cafe Section :</span> then one item per line. Each pasted section replaces only that
@@ -448,9 +500,9 @@ export const AdminConfig: React.FC<AdminConfigProps> = ({
         </div>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <div className="space-y-6">
         {/* Left Card: KDS Stations & Printing Assignment */}
-        <div className="bg-white border border-stone-200 rounded-xl p-5 space-y-4 shadow-sm">
+        <div hidden={!inSection('stations')} className="bg-white border border-stone-200 rounded-xl p-5 space-y-4 shadow-sm" id="stations-card">
           <h3 className="text-sm font-display font-bold text-stone-850 uppercase tracking-wide">
             Kitchen Station Settings
           </h3>
@@ -809,9 +861,9 @@ export const AdminConfig: React.FC<AdminConfigProps> = ({
         </div>
 
         {/* Right Column: Menu Category Router & Printer Installer */}
-        <div className="space-y-6">
+        <div className="space-y-6 empty:hidden">
           {/* Menu Category Routing Table */}
-          <div className="bg-white border border-stone-200 rounded-xl p-5 space-y-4 shadow-sm">
+          <div hidden={!inSection('category')} id="category-routing-card" className="bg-white border border-stone-200 rounded-xl p-5 space-y-4 shadow-sm">
             <h3 className="text-sm font-display font-bold text-stone-850 flex items-center gap-2 uppercase tracking-wide">
               <RefreshCw className="h-4 w-4 text-indigo-600" />
               Category Routing Rules
@@ -878,7 +930,7 @@ export const AdminConfig: React.FC<AdminConfigProps> = ({
             const categories = Object.keys(routing);
             if (!sid || categories.length === 0) return null;
             return (
-              <div className="bg-white border border-stone-200 rounded-xl p-5 space-y-4 shadow-sm" id="station-menu-card">
+              <div hidden={!inSection('items')} className="bg-white border border-stone-200 rounded-xl p-5 space-y-4 shadow-sm" id="station-menu-card">
                 <h3 className="text-sm font-display font-bold text-stone-850 flex items-center gap-2 uppercase tracking-wide">
                   <ListChecks className="h-4 w-4 text-indigo-600" />
                   What Each Station Shows
@@ -957,7 +1009,7 @@ export const AdminConfig: React.FC<AdminConfigProps> = ({
           })()}
 
           {/* Printer Hardware Installer */}
-          <div className="bg-white border border-stone-200 rounded-xl p-5 space-y-4 shadow-sm">
+          <div hidden={!inSection('printers')} id="printers-card" className="bg-white border border-stone-200 rounded-xl p-5 space-y-4 shadow-sm">
             <h3 className="text-sm font-display font-bold text-stone-850 flex items-center gap-2 uppercase tracking-wide">
               <PrinterIcon className="h-4 w-4 text-emerald-600" />
               Thermal Hardware Spoolers
@@ -1021,7 +1073,7 @@ export const AdminConfig: React.FC<AdminConfigProps> = ({
           </div>
 
           {/* Workflow & Undo Timing Settings */}
-          <div className="bg-white border border-stone-200 rounded-xl p-5 space-y-4 shadow-sm" id="timing-settings-card">
+          <div hidden={!inSection(['timing', 'empty'])} className="bg-white border border-stone-200 rounded-xl p-5 space-y-4 shadow-sm" id="timing-settings-card">
             <h3 className="text-sm font-display font-bold text-stone-850 flex items-center gap-2 uppercase tracking-wide">
               <Settings className="h-4 w-4 text-amber-600" />
               KDS Timing & Grace Period Rules
@@ -1029,7 +1081,7 @@ export const AdminConfig: React.FC<AdminConfigProps> = ({
             
             <div className="space-y-4 text-xs">
               {/* Grace Period Selector */}
-              <div className="space-y-1.5">
+              <div hidden={!inSection('timing')} className="space-y-1.5">
                 <div className="flex justify-between items-center">
                   <label className="font-tech font-bold text-stone-700 uppercase tracking-wide">
                     Undo Bump Grace Period Window:
@@ -1071,7 +1123,7 @@ export const AdminConfig: React.FC<AdminConfigProps> = ({
               </div>
 
               {/* Empty Station Fading Toggle */}
-              <div className="border-t border-stone-150 pt-3 space-y-1.5">
+              <div hidden={!inSection('empty')} className="space-y-1.5">
                 <div className="flex justify-between items-center">
                   <div>
                     <span className="font-tech font-bold text-stone-700 uppercase tracking-wide block">
@@ -1109,6 +1161,7 @@ export const AdminConfig: React.FC<AdminConfigProps> = ({
             </div>
           </div>
         </div>
+      </div>
       </div>
     </div>
   );
@@ -1171,7 +1224,7 @@ function PrinterConnectionRow({ printer, canTestPrint, onSave, onTestPrint }: {
 type LiveExtras = NonNullable<AdminConfigProps['liveExtras']>;
 
 /** Live-only Admin cards: stock sync with Square, combo items, password, and screens. */
-function LiveExtrasCards({ extras }: { extras: LiveExtras }) {
+function LiveExtrasCards({ extras, section }: { extras: LiveExtras; section: string }) {
   const card = 'bg-white border border-stone-200 rounded-xl p-5 space-y-3 shadow-sm';
   const h3 = 'text-sm font-display font-bold text-stone-850 uppercase tracking-wide';
   const btn = 'px-3 py-2 rounded-lg bg-[#3F1C1A] text-[#EDD7A1] text-xs font-tech font-bold uppercase tracking-wider cursor-pointer disabled:opacity-40';
@@ -1200,7 +1253,7 @@ function LiveExtrasCards({ extras }: { extras: LiveExtras }) {
 
   return (
     <>
-      <div className={card} id="stock-sync-card">
+      <div hidden={section !== 'oos'} className={card} id="stock-sync-card">
         <div className="flex items-center justify-between gap-3">
           <h3 className={h3}>Out of Stock in Square</h3>
           <button type="button" id="toggle-stock-sync" disabled={busy === 'stock'}
@@ -1222,7 +1275,7 @@ function LiveExtrasCards({ extras }: { extras: LiveExtras }) {
         {msg.stock && <p className="text-xs font-mono text-stone-700">{msg.stock}</p>}
       </div>
 
-      <div className={card} id="alerts-card">
+      <div hidden={section !== 'alerts'} className={card} id="alerts-card">
         <div className="flex items-center justify-between gap-3">
           <h3 className={h3}>Make-Time Alerts</h3>
           <button type="button" id="toggle-alerts" onClick={() => setAlertOn(v => !v)}
@@ -1277,7 +1330,7 @@ function LiveExtrasCards({ extras }: { extras: LiveExtras }) {
         {msg.alerts && <p className="text-xs font-mono text-stone-700" id="alerts-message">{msg.alerts}</p>}
       </div>
 
-      <div className={card} id="combo-items-card">
+      <div hidden={section !== 'combos'} className={card} id="combo-items-card">
         <h3 className={h3}>Combo Items</h3>
         <p className="text-xs text-stone-700 font-semibold">
           Combos made in Square (Item type: Combo) are picked up automatically when the menu is imported. Nothing needs adding here for them.
@@ -1303,7 +1356,7 @@ function LiveExtrasCards({ extras }: { extras: LiveExtras }) {
         {msg.combo && <p className="text-xs font-mono text-stone-700" id="combo-message">{msg.combo}</p>}
       </div>
 
-      <div className={card} id="change-password-card">
+      <div hidden={section !== 'password'} className={card} id="change-password-card">
         <h3 className={h3}>Change Admin Password</h3>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
           <input id="input-pw-current" type="password" placeholder="Current password" value={pw.current} onChange={(e) => setPw({ ...pw, current: e.target.value })} className={input} />
@@ -1319,7 +1372,7 @@ function LiveExtrasCards({ extras }: { extras: LiveExtras }) {
         {msg.pw && <p className="text-xs font-mono text-stone-700" id="password-message">{msg.pw}</p>}
       </div>
 
-      <div className={card} id="screens-card">
+      <div hidden={section !== 'screens'} className={card} id="screens-card">
         <div className="flex items-center justify-between">
           <h3 className={h3}>Screens</h3>
           <button type="button" className={btn2} onClick={loadScreens} disabled={busy === 'screens'}>Refresh</button>
@@ -1355,7 +1408,7 @@ function LiveExtrasCards({ extras }: { extras: LiveExtras }) {
 type VenueProps = NonNullable<NonNullable<AdminConfigProps['liveExtras']>['venues']>;
 
 /** Multi-venue Admin cards: venues (owner), manager logins (owner), companies (main account). */
-function VenueCards({ v }: { v: VenueProps }) {
+function VenueCards({ v, section }: { v: VenueProps; section: string }) {
   const card = 'bg-white border border-stone-200 rounded-xl p-5 space-y-3 shadow-sm';
   const h3 = 'text-sm font-display font-bold text-stone-850 uppercase tracking-wide';
   const btn = 'px-3 py-2 rounded-lg bg-[#3F1C1A] text-[#EDD7A1] text-xs font-tech font-bold uppercase tracking-wider cursor-pointer disabled:opacity-40';
@@ -1386,7 +1439,7 @@ function VenueCards({ v }: { v: VenueProps }) {
 
   return (
     <>
-      <div className={card} id="venues-card">
+      <div hidden={section !== 'venues'} className={card} id="venues-card">
         <h3 className={h3}>Venues</h3>
         <p className="text-xs text-stone-600">
           You are working on <strong id="venues-current">{current?.name || 'this venue'}</strong>. Everything below (Square, stations, routing, printer, alerts) applies to this venue only.
@@ -1422,7 +1475,7 @@ function VenueCards({ v }: { v: VenueProps }) {
       </div>
 
       {v.role === 'owner' && (
-        <div className={card} id="managers-card">
+        <div hidden={section !== 'managers'} className={card} id="managers-card">
           <h3 className={h3}>Manager Logins</h3>
           <p className="text-xs text-stone-600">A manager can only see and change the venues you tick. Switching a login off locks it out straight away.</p>
           <div className="space-y-1.5">
@@ -1484,7 +1537,7 @@ function VenueCards({ v }: { v: VenueProps }) {
       )}
 
       {v.platformAdmin && (
-        <div className={card} id="companies-card">
+        <div hidden={section !== 'companies'} className={card} id="companies-card">
           <h3 className={h3}>Companies</h3>
           <p className="text-xs text-stone-600">
             For another business using the KDS (e.g. a friend's restaurant): it gets its own owner login, venues and managers, completely separate.

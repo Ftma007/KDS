@@ -36,6 +36,8 @@ interface KitchenDashboardProps {
   stations: KDSStation[];
   menuItems: MenuItem[];
   onSimulateRush: () => void;
+  /** Console Light / Dark (redesign): the dashboard follows it instead of its own theme switch. */
+  consoleTheme?: 'light' | 'dark';
   isOffline: boolean;
   currentUserRole: string;
 }
@@ -45,11 +47,13 @@ export const KitchenDashboard: React.FC<KitchenDashboardProps> = ({
   stations,
   menuItems,
   onSimulateRush,
+  consoleTheme,
   isOffline,
   currentUserRole
 }) => {
   // 1. DASHBOARD PREFERENCES & INTERACTIVE STATE
-  const [dashboardTheme, setDashboardTheme] = React.useState<'dark' | 'light'>('dark');
+  const [ownTheme, setDashboardTheme] = React.useState<'dark' | 'light'>('dark');
+  const dashboardTheme: 'dark' | 'light' = consoleTheme ? 'light' : ownTheme;
   const [selectedStationId, setSelectedStationId] = React.useState<string>('all');
   const [activeKpiFilter, setActiveKpiFilter] = React.useState<'all' | 'delayed' | 'completed' | 'active'>('all');
 
@@ -317,37 +321,26 @@ export const KitchenDashboard: React.FC<KitchenDashboardProps> = ({
     border: dashboardTheme === 'dark' ? 'border-stone-800' : 'border-stone-200',
     textMuted: dashboardTheme === 'dark' ? 'text-stone-500 font-bold' : 'text-stone-400 font-bold',
     badge: dashboardTheme === 'dark' ? 'bg-stone-800 text-stone-300' : 'bg-stone-100 text-stone-700',
-    chartLabel: dashboardTheme === 'dark' ? '#a8a29e' : '#57534e',
-    chartGrid: dashboardTheme === 'dark' ? '#292524' : '#e7e5e4',
+    chartLabel: (consoleTheme || dashboardTheme) === 'dark' ? '#a8a29e' : '#57534e',
+    chartGrid: (consoleTheme || dashboardTheme) === 'dark' ? '#292524' : '#e7e5e4',
   };
 
   return (
-    <div className={`p-1 space-y-6 rounded-2xl transition-all ${t.bg}`} id="operations-dashboard-main">
+    <div className={`space-y-6 transition-all ${consoleTheme ? '' : `p-1 rounded-2xl ${t.bg}`}`} id="operations-dashboard-main">
       
       {/* HEADER CONTROL BLOCK */}
-      <div className={`flex flex-col lg:flex-row justify-between items-start lg:items-center border p-6 rounded-2xl gap-4 shadow-md ${t.card}`}>
+      <div className={`flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 ${consoleTheme ? '' : `border p-6 rounded-2xl shadow-md ${t.card}`}`}>
         <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="flex items-center justify-center p-2 bg-brand-orange/10 rounded-lg text-brand-orange">
-              <Activity className="h-5 w-5 animate-pulse" />
-            </span>
-            <div>
-              <h1 className="text-lg font-tech font-black uppercase tracking-wider leading-none flex items-center gap-2">
-                Ops Analytics Control Desk
-                <span className="text-[9px] font-mono font-black bg-brand-orange/20 text-brand-orange border border-brand-orange/20 px-2 py-0.5 rounded uppercase">
-                  B2B Engine v4.2
-                </span>
-              </h1>
-              <p className="text-xs text-stone-500 mt-1 font-medium">
-                Live heat-map analytics, active preparation latency matrices, and bottleneck prediction diagnostics.
-              </p>
-            </div>
-          </div>
+          <h1 className={consoleTheme ? 'text-[26px] font-extrabold leading-tight' : 'text-lg font-tech font-black uppercase tracking-wider leading-none'}>
+            {consoleTheme ? 'Operations dashboard' : 'Ops Analytics Control Desk'}
+          </h1>
+          <p className="text-sm text-stone-500 mt-1">
+            Cook times, late tickets and where the kitchen is busiest, live.
+          </p>
         </div>
 
-        {/* Action button triggers & Theme Swapper */}
         <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
-          {/* Dashboard Theme Switcher */}
+          {!consoleTheme && (
           <button
             onClick={() => setDashboardTheme(prev => prev === 'dark' ? 'light' : 'dark')}
             className={`px-3 py-2 rounded-lg text-xs font-mono font-bold flex items-center gap-1.5 transition-all cursor-pointer border ${
@@ -357,27 +350,18 @@ export const KitchenDashboard: React.FC<KitchenDashboardProps> = ({
             }`}
             title="Toggle Dashboard Theme"
           >
-            {dashboardTheme === 'dark' ? (
-              <>
-                <span className="w-1.5 h-1.5 bg-amber-400 rounded-full animate-ping" />
-                Theme: Deep Onyx
-              </>
-            ) : (
-              <>
-                <span className="w-1.5 h-1.5 bg-stone-500 rounded-full" />
-                Theme: Stone Clean
-              </>
-            )}
+            {dashboardTheme === 'dark' ? 'Theme: Deep Onyx' : 'Theme: Stone Clean'}
           </button>
+          )}
 
           {/* Simulate Peak Rush */}
           <button
             id="btn-trigger-peak-rush-simulation"
             onClick={onSimulateRush}
-            className="flex items-center justify-center gap-2 px-4 py-2.5 bg-brand-orange hover:bg-orange-600 text-white font-tech text-xs font-black rounded-lg cursor-pointer shadow-sm active:scale-95 transition-all uppercase tracking-wider"
+            className="flex items-center justify-center gap-2 h-10 px-4 bg-brand-orange hover:bg-orange-600 text-white text-sm font-bold rounded-lg cursor-pointer active:scale-95 transition-all"
           >
-            <Flame className="h-4 w-4 animate-bounce" />
-            Simulate Rush Hour (+5 Tickets)
+            <Flame className="h-4 w-4" />
+            Simulate rush hour (+5 tickets)
           </button>
         </div>
       </div>

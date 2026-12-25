@@ -1,8 +1,19 @@
 import React from 'react';
 import { Order, OrderItem, KDSStation, UserRole, MenuItem, PendingBump, KDSConfig, orderLabel, isPackingStationObj } from '../types';
-import { Check, Clock, AlertTriangle, Printer, ToggleLeft, ToggleRight, PackageX, PackageCheck, Search, X, Sparkles, History, Undo, RotateCcw, Receipt, ArrowLeft, Undo2, Timer, Eye, EyeOff, ShieldAlert } from 'lucide-react';
+import { Check, Printer, Search, X, ChevronLeft, ChevronRight, Menu as MenuIcon } from 'lucide-react';
 import { formatTime, getDurationMinutes } from '../utils';
-import { motion, AnimatePresence } from 'motion/react';
+
+// Square-style redesign (client approved). Only the look changed: every rule about what a station
+// sees, bumping, packing, undo, recall and reprint is the same as before.
+
+/** Connection details for the thin status line at the top of the screen. */
+export interface KDSStatusLine {
+  venueName?: string;
+  online: boolean;
+  backendText: string; // e.g. "Backend live", "Demo"
+  printersText: string; // e.g. "Printers 1/1"
+  offlineQueue: number;
+}
 
 interface KDSStationViewProps {
   station: KDSStation;
@@ -22,12 +33,16 @@ interface KDSStationViewProps {
   onUndoBump?: (pendingBumpId: string) => void;
   config?: KDSConfig;
   onConfigChange?: (newConfig: KDSConfig) => void;
+  statusLine?: KDSStatusLine;
+  /** Pop-ups shown over the tickets, bottom right (Check this label, printer status). */
+  alerts?: React.ReactNode;
+  /** Extra menu entries supplied by the app (station switch, venue, admin mode, log out). */
+  menuExtras?: React.ReactNode;
+  /** Fill the whole window (station app). Otherwise a fixed-height panel inside the console. */
+  fullScreen?: boolean;
 }
 
-// Modifier presentation (client request): additions and removals grouped
-// separately — additions first, removals second — and colour-coded so
-// kitchen staff can spot a change at a glance during service. Allergy
-// warnings are their own, more emphatic category, always last and pulsing.
+// Modifier presentation (client request): additions first, removals second, allergies last.
 type ModifierKind = 'addition' | 'removal' | 'allergy';
 
 function classifyModifier(mod: string): ModifierKind {
@@ -42,54 +57,28 @@ function sortModifiersForDisplay(mods: string[]): string[] {
   return [...mods].sort((a, b) => rank[classifyModifier(a)] - rank[classifyModifier(b)]);
 }
 
-function modifierBadgeClass(mod: string, kdsTheme: 'dark' | 'light'): string {
-  const kind = classifyModifier(mod);
-  if (kind === 'allergy') return 'bg-rose-500/20 border-rose-500 text-rose-400 font-extrabold animate-pulse';
-  if (kind === 'removal') return kdsTheme === 'dark' ? 'bg-red-950/50 border-red-800 text-red-300' : 'bg-red-50 border-red-300 text-red-700';
-  return kdsTheme === 'dark' ? 'bg-emerald-950/50 border-emerald-800 text-emerald-300' : 'bg-emerald-50 border-emerald-300 text-emerald-700';
+// Colours from the approved mockup.
+const THEMES = {
+  dark: { bg: '#000000', strip: '#A3A3A3', bar: '#141414', barLine: '#262626', barText: '#F5F5F5', btn: '#262626', seg: '#262626', segOn: '#4A4A4A', segOnText: '#FFFFFF', segOff: '#BDBDBD', card: '#ECECEC', cardText: '#111111', sub: '#555555', line: '#CFCFCF', panel: '#1C1C1C', panelText: '#F5F5F5', panelSub: '#A3A3A3', panelLine: '#333333' },
+  light: { bg: '#E4E4E4', strip: '#555555', bar: '#FFFFFF', barLine: '#D4D4D4', barText: '#111111', btn: '#EFEFEF', seg: '#EFEFEF', segOn: '#FFFFFF', segOnText: '#111111', segOff: '#555555', card: '#FFFFFF', cardText: '#111111', sub: '#555555', line: '#E2E2E2', panel: '#FFFFFF', panelText: '#111111', panelSub: '#666666', panelLine: '#E2E2E2' },
+};
+const MOD_RED = '#C4111F';
+const DONE_GREY = '#6E6E6E';
+const TICKET_MIN_WIDTH = 280;
+const COLUMN_GAP = 8;
+
+/** "7:16 PM", as in the design (no seconds). */
+function shortTime(iso: string): string {
+  const d = new Date(iso);
+  return isNaN(d.getTime()) ? formatTime(iso) : d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 }
 
-const getStationBannerProps = (stationId: string, stationName: string, color: string) => {
-  const nameUpper = stationName.toUpperCase();
-  if (stationId === 'st-grill' || nameUpper.includes('GRILL')) {
-    return {
-      badgeClass: 'bg-orange-500/25 border-orange-500/70 text-orange-400 shadow-sm',
-    };
-  }
-  if (stationId === 'st-kitchen' || nameUpper.includes('MAINS') || nameUpper.includes('KITCHEN')) {
-    return {
-      badgeClass: 'bg-red-500/25 border-red-500/70 text-red-400 shadow-sm',
-    };
-  }
-  if (stationId === 'st-hotmezze' || nameUpper.includes('HOT')) {
-    return {
-      badgeClass: 'bg-amber-500/25 border-amber-500/70 text-amber-300 shadow-sm',
-    };
-  }
-  if (stationId === 'st-coldmezze' || nameUpper.includes('COLD') || nameUpper.includes('SALAD')) {
-    return {
-      badgeClass: 'bg-emerald-500/25 border-emerald-500/70 text-emerald-300 shadow-sm',
-    };
-  }
-  if (stationId === 'st-drinks' || nameUpper.includes('DRINK') || nameUpper.includes('COFFEE') || nameUpper.includes('BAR')) {
-    return {
-      badgeClass: 'bg-sky-500/25 border-sky-500/70 text-sky-300 shadow-sm',
-    };
-  }
-  if (stationId === 'st-desserts' || nameUpper.includes('DESSERT') || nameUpper.includes('SWEET')) {
-    return {
-      badgeClass: 'bg-pink-500/25 border-pink-500/70 text-pink-300 shadow-sm',
-    };
-  }
-  if (stationId === 'st-packing' || nameUpper.includes('PACK') || nameUpper.includes('PASS')) {
-    return {
-      badgeClass: 'bg-indigo-500/25 border-indigo-500/70 text-indigo-300 shadow-sm',
-    };
-  }
-  return {
-    badgeClass: 'bg-yellow-500/25 border-yellow-500/70 text-yellow-300 shadow-sm',
-  };
-};
+/** Ticket header colour by age: blue, yellow at 5 min, red at 10 min (same timings as before). */
+function headerColours(mins: number): [string, string] {
+  if (mins >= 10) return ['#B3141B', '#FFFFFF'];
+  if (mins >= 5) return ['#F2CB61', '#111111'];
+  return ['#8CC4EE', '#111111'];
+}
 
 export const KDSStationView: React.FC<KDSStationViewProps> = ({
   station,
@@ -109,6 +98,10 @@ export const KDSStationView: React.FC<KDSStationViewProps> = ({
   onUndoBump,
   config,
   onConfigChange,
+  statusLine,
+  alerts,
+  menuExtras,
+  fullScreen = false,
 }) => {
   const isPackingStation = isPackingStationObj(station);
   // Admin option per station. Packing & Pass always sees every item and order.
@@ -252,666 +245,678 @@ export const KDSStationView: React.FC<KDSStationViewProps> = ({
     return Object.values(counts).sort((a, b) => b.qty - a.qty);
   }, [activeOrders, station.id, isPackingStation]);
 
-  // Station colors for glowing borders mapped to Sufra Lebanese & Afghan Kitchen Palette
-  const getStationColorClasses = (color: string) => {
-    switch (color) {
-      case 'orange':
-      case 'sun':
-        return {
-          glow: 'shadow-[0_0_12px_rgba(229,163,48,0.35)] border-[#E5A330]',
-          text: 'text-[#E5A330]',
-          badge: 'bg-[#E5A330]/20 text-[#E5A330] border-[#E5A330]/40',
-          bg: 'bg-[#E5A330]/20'
-        };
-      case 'red':
-      case 'coffee':
-        return {
-          glow: 'shadow-[0_0_12px_rgba(63,28,26,0.5)] border-[#EDD7A1]',
-          text: 'text-[#EDD7A1]',
-          badge: 'bg-[#3F1C1A] text-[#EDD7A1] border-[#454024]',
-          bg: 'bg-[#3F1C1A]/40'
-        };
-      case 'blue':
-      case 'sky':
-        return {
-          glow: 'shadow-[0_0_12px_rgba(66,105,152,0.35)] border-[#426998]',
-          text: 'text-[#426998]',
-          badge: 'bg-[#426998]/20 text-[#426998] border-[#426998]/40',
-          bg: 'bg-[#426998]/20'
-        };
-      case 'green':
-      case 'emerald':
-      case 'olive':
-        return {
-          glow: 'shadow-[0_0_12px_rgba(69,64,36,0.35)] border-[#454024]',
-          text: 'text-[#EDD7A1]',
-          badge: 'bg-[#454024]/40 text-[#EDD7A1] border-[#454024]',
-          bg: 'bg-[#454024]/30'
-        };
-      case 'purple':
-      case 'desert':
-        return {
-          glow: 'shadow-[0_0_12px_rgba(237,215,161,0.35)] border-[#EDD7A1]',
-          text: 'text-[#EDD7A1]',
-          badge: 'bg-[#EDD7A1]/20 text-[#EDD7A1] border-[#EDD7A1]/40',
-          bg: 'bg-[#EDD7A1]/20'
-        };
-      default:
-        return {
-          glow: 'shadow-md border-[#EDD7A1]/40',
-          text: 'text-[#EDD7A1]',
-          badge: 'bg-[#454024]/20 text-[#EDD7A1] border-[#454024]/30',
-          bg: 'bg-[#454024]/20'
-        };
-    }
-  };
+  // ---------- Screen state for the new layout ----------
+  const [showAllDay, setShowAllDay] = React.useState(false);
+  const [drawerOpen, setDrawerOpen] = React.useState(false);
+  const t = THEMES[kdsTheme];
 
-  const currentGlow = getStationColorClasses(station.color);
+  // Completed view replaces the old History pop-up (same filters, search and actions).
+  const view: 'open' | 'completed' = showHistoryModal ? 'completed' : 'open';
+  const openCompleted = () => setShowHistoryModal(true);
+  const openTickets = () => setShowHistoryModal(false);
 
-  // Helper to determine ticket delay colors for dark/light themes
-  const getTicketHeaderColor = (createdAt: string, isDark: boolean) => {
-    const elapsedMins = getDurationMinutes(createdAt);
-    if (isDark) {
-      if (elapsedMins >= 10) return 'bg-rose-950/90 border-rose-800 text-rose-200';
-      if (elapsedMins >= 5) return 'bg-[#3F1C1A] border-[#E5A330] text-[#E5A330]';
-      return 'bg-[#3F1C1A] border-[#454024] text-[#EDD7A1]';
+  // Paging, like Square: tickets flow down columns; the arrows move one screen width.
+  const pagerRef = React.useRef<HTMLDivElement>(null);
+  const [cols, setCols] = React.useState(4);
+  const [pageWidth, setPageWidth] = React.useState(0);
+  const [page, setPage] = React.useState(0);
+  const [pageCount, setPageCount] = React.useState(1);
+  const [tallTickets, setTallTickets] = React.useState<string>('');
+  React.useLayoutEffect(() => {
+    const el = pagerRef.current;
+    if (!el) return;
+    const measure = () => {
+      const w = el.clientWidth;
+      const n = Math.max(1, Math.floor((w + COLUMN_GAP) / (TICKET_MIN_WIDTH + COLUMN_GAP)));
+      setCols(n);
+      setPageWidth(w);
+      const pages = Math.max(1, Math.round((el.scrollWidth + COLUMN_GAP) / (w + COLUMN_GAP)));
+      setPageCount(pages);
+      setPage((p) => Math.min(p, pages - 1));
+      // A ticket taller than the screen continues in the next column (otherwise it would be cut off).
+      const tall = (Array.from(el.querySelectorAll('[data-ticket]')) as HTMLElement[])
+        .filter((n) => n.scrollHeight > el.clientHeight - 4)
+        .map((n) => n.dataset.ticket)
+        .join(',');
+      setTallTickets((prev) => (prev === tall ? prev : tall));
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    const inner = el.firstElementChild;
+    if (inner) ro.observe(inner);
+    return () => ro.disconnect();
+  });
+  React.useEffect(() => {
+    const el = pagerRef.current;
+    if (el) el.scrollLeft = page * (pageWidth + COLUMN_GAP);
+  }, [page, pageWidth, cols]);
+
+  const pendingFor = (item: OrderItem, kind: 'item_prep' | 'item_pack') =>
+    pendingBumps.find(pb => pb.itemId === item.id && pb.bumpType === kind);
+
+  const undoButton = (pb: PendingBump) => (
+    <button
+      key={pb.id}
+      type="button"
+      id={`btn-undo-bump-${pb.id}`}
+      onClick={() => { onUndoBump?.(pb.id); showToast('Bump cancelled'); }}
+      className="min-h-9 py-1 px-3 rounded-md text-xs font-extrabold leading-tight text-center cursor-pointer active:scale-95 transition-transform"
+      style={{ background: '#F2CB61', color: '#111111' }}
+    >
+      Undo ({pb.secondsRemaining}s)
+    </button>
+  );
+
+  const pill = (text: string, bg: string, fg: string, id?: string) => (
+    <span id={id} className="text-[11px] font-bold px-[7px] py-[2px] rounded-full whitespace-nowrap" style={{ background: bg, color: fg }}>{text}</span>
+  );
+
+  const stationNameOf = (stationId: string) => allStations.find(s => s.id === stationId)?.name || 'Kitchen Station';
+
+  // One item row: quantity, name, modifiers in red, and the action or status on the right.
+  const renderItem = (order: Order, item: OrderItem) => {
+    const isMyStationItem = item.stationId === station.id;
+    const isPrepCompleted = item.completedQuantity >= item.quantity;
+    const isPackedCompleted = item.packedQuantity >= item.quantity;
+    const isRecalled = item.status === 'recalled';
+    const readyToPackQty = item.completedQuantity - item.packedQuantity;
+    let done = false;
+    let right: React.ReactNode = null;
+
+    if (!isPackingStation) {
+      if (isMyStationItem) {
+        const pb = pendingFor(item, 'item_prep');
+        const bump = !isPrepCompleted ? (
+          <button
+            type="button"
+            id={`btn-bump-${order.id}-${item.id}`}
+            onClick={() => onItemBump(order.id, item.id)}
+            className="min-h-9 py-1 px-3 rounded-md text-xs font-extrabold leading-tight text-center cursor-pointer active:scale-95 transition-transform"
+            style={{ background: '#1F8A4C', color: '#FFFFFF' }}
+          >
+            {item.quantity > 1 ? `Bump one · ${item.completedQuantity} of ${item.quantity} done` : 'Bump'}
+          </button>
+        ) : null;
+        done = isPrepCompleted && !pb;
+        right = <>{pb && undoButton(pb)}{bump}</>;
+      } else {
+        done = isPrepCompleted;
+        right = isPrepCompleted ? null : pill(`Cooking ${item.completedQuantity}/${item.quantity}`, '#E0E0E0', '#444444');
+      }
     } else {
-      if (elapsedMins >= 10) return 'bg-rose-100 border-rose-200 text-rose-800';
-      if (elapsedMins >= 5) return 'bg-[#EDD7A1]/60 border-[#E5A330] text-[#3F1C1A]';
-      return 'bg-[#F2E8D5] border-[#EDD7A1] text-[#3F1C1A]';
+      const pb = pendingFor(item, 'item_pack');
+      const pack = readyToPackQty > 0 ? (
+        <button
+          type="button"
+          id={`btn-pack-bump-${order.id}-${item.id}`}
+          onClick={() => onPackingItemBump?.(order.id, item.id)}
+          className="min-h-9 py-1 px-3 rounded-md text-xs font-extrabold leading-tight text-center cursor-pointer active:scale-95 transition-transform"
+          style={{ background: '#2456C9', color: '#FFFFFF' }}
+        >
+          {item.quantity > 1 ? `Pack one · ${item.packedQuantity} of ${item.quantity} done` : 'Pack item'}
+        </button>
+      ) : null;
+      done = isPackedCompleted && !pb;
+      right = (
+        <>
+          {pb && undoButton(pb)}
+          {pack}
+          {!pb && !pack && !isPackedCompleted && pill(`Cooking ${item.completedQuantity}/${item.quantity}`, '#FBE7B5', '#5C4100')}
+        </>
+      );
     }
+
+    const grey = done || (!isPackingStation && !isMyStationItem);
+    return (
+      <div key={item.id} className="flex items-start gap-2.5 px-2.5 py-[5px] min-h-[34px]" style={{ breakInside: 'avoid', color: grey ? DONE_GREY : t.cardText }}>
+        <span className="w-[18px] text-[15px] font-bold leading-6 shrink-0">{item.quantity}</span>
+        <span className="flex-1 min-w-[42%] leading-6">
+          <span className="block text-[15px] font-semibold break-words">{item.name}</span>
+          {item.modifiers && item.modifiers.length > 0 && sortModifiersForDisplay(item.modifiers).map((mod, i) => (
+            <span
+              key={i}
+              className={`block text-sm leading-5 break-words ${classifyModifier(mod) === 'allergy' ? 'font-extrabold uppercase' : ''}`}
+              style={{ color: grey ? DONE_GREY : MOD_RED }}
+            >
+              {mod}
+            </span>
+          ))}
+        </span>
+        <span className="flex items-center gap-1.5 shrink max-w-[56%] flex-wrap justify-end">
+          {isRecalled && !isPrepCompleted && pill('Recalled', '#FAD4D6', '#8A0F15')}
+          {right}
+          {done && <Check className="h-4 w-4 mt-1" style={{ color: DONE_GREY }} strokeWidth={2.6} aria-label="Done" />}
+        </span>
+      </div>
+    );
   };
 
-  const getTicketStatusBadge = (createdAt: string, isDark: boolean) => {
-    const elapsedMins = getDurationMinutes(createdAt);
-    if (isDark) {
-      if (elapsedMins >= 10) return 'text-red-300 bg-red-950/80 border-red-700 animate-pulse';
-      if (elapsedMins >= 5) return 'text-[#E5A330] bg-[#E5A330]/20 border-[#E5A330]/40';
-      return 'text-[#EDD7A1] bg-[#454024]/40 border-[#454024]';
-    } else {
-      if (elapsedMins >= 10) return 'text-rose-700 bg-rose-100 border-rose-200 animate-pulse';
-      if (elapsedMins >= 5) return 'text-[#3F1C1A] bg-[#E5A330]/30 border-[#E5A330]';
-      return 'text-[#3F1C1A] bg-[#EDD7A1] border-[#EDD7A1]';
-    }
+  // A group of items under its station name ("This station" / "Other station", or item count at Packing & Pass).
+  const renderSections = (order: Order, items: OrderItem[]) => {
+    const groupMap = new Map<string, OrderItem[]>();
+    items.forEach((item) => {
+      if (!groupMap.has(item.stationId)) groupMap.set(item.stationId, []);
+      groupMap.get(item.stationId)!.push(item);
+    });
+    const ids: string[] = [];
+    allStations.forEach((st) => { if (groupMap.has(st.id)) ids.push(st.id); });
+    groupMap.forEach((_v, id) => { if (!ids.includes(id)) ids.push(id); });
+    ids.sort((a, b) => (a === station.id ? -1 : b === station.id ? 1 : 0)); // this station first
+    return ids.map((id) => {
+      const groupItems = groupMap.get(id)!;
+      const isCurrent = id === station.id;
+      const other = !isPackingStation && !isCurrent;
+      return (
+        <div key={id}>
+          <div className="flex justify-between items-center px-2.5 pt-[7px] pb-[3px]" style={{ borderTop: `1px solid ${t.line}` }}>
+            <span className="text-sm font-bold" style={{ color: other ? DONE_GREY : t.cardText }}>{stationNameOf(id)}</span>
+            {isPackingStation
+              ? pill(`${groupItems.length} ${groupItems.length === 1 ? 'item' : 'items'}`, '#E0E0E0', '#333333')
+              : isCurrent
+              ? pill('This station', '#111111', '#FFFFFF')
+              : pill('Other station', '#DADADA', '#555555')}
+          </div>
+          {groupItems.map((item) => renderItem(order, item))}
+        </div>
+      );
+    });
   };
 
-  const getTicketBorderColor = (createdAt: string, isDark: boolean) => {
-    const elapsedMins = getDurationMinutes(createdAt);
-    if (isDark) {
-      if (elapsedMins >= 10) return 'border-red-800/90 bg-[#230F0E] shadow-[0_0_12px_rgba(239,68,68,0.2)]';
-      if (elapsedMins >= 5) return 'border-[#E5A330] bg-[#2A1312] shadow-[0_0_12px_rgba(229,163,48,0.2)]';
-      return 'border-[#454024] bg-[#2A1312]';
-    } else {
-      if (elapsedMins >= 10) return 'border-rose-300 bg-white shadow-sm';
-      if (elapsedMins >= 5) return 'border-[#E5A330] bg-white shadow-sm';
-      return 'border-[#EDD7A1] bg-white shadow-xs';
-    }
+  const comboStrip = (key: string, name: string, comboItems: OrderItem[]) => {
+    const total = comboItems.reduce((n, i) => n + i.quantity, 0);
+    const done = comboItems.reduce((n, i) => n + Math.min(i.completedQuantity, i.quantity), 0);
+    return (
+      <div key={`strip-${key}`} className="mx-2 mb-1 mt-1 px-2 py-1.5 rounded text-xs font-bold flex justify-between gap-2" style={{ background: '#FBE7B5', color: '#3d2c00' }}>
+        <span>Combo: 1x {name}</span>
+        <span>{done >= total ? 'All done' : `${done}/${total} done`}</span>
+      </div>
+    );
   };
 
-  return (
-    <div className={`space-y-4 p-1 rounded-2xl transition-colors duration-300 ${kdsTheme === 'dark' ? 'bg-stone-950 text-stone-200' : 'bg-white text-stone-800'}`}>
-      
-      {/* 1. Header with Compact Control and Toggle */}
-      <div className={`flex flex-col sm:flex-row justify-between items-start sm:items-center border rounded-xl p-4 gap-4 transition-colors ${
-        kdsTheme === 'dark' ? 'bg-stone-900/90 border-stone-800' : 'bg-stone-50 border-stone-200'
-      }`}>
-        <div className="flex items-center gap-3">
-          <span className={`w-3 h-3 rounded-full bg-${station.color}-500 shadow-[0_0_8px_rgba(249,115,22,0.4)]`} />
-          <div>
-            <div className="flex items-center gap-2">
-              <h2 className="text-lg font-display uppercase tracking-wider font-extrabold">{station.name}</h2>
-              <span className={`text-[9px] font-tech uppercase font-bold px-2 py-0.5 rounded border ${
-                kdsTheme === 'dark' ? 'bg-stone-950 border-stone-800 text-stone-400' : 'bg-white border-stone-200 text-stone-500'
-              }`}>
-                {isPackingStation ? 'Packing' : 'Station Kiosk'}
-              </span>
-            </div>
-            <p className="text-[11px] text-stone-500 mt-0.5 font-medium">
-              {isPackingStation ? 'Consolidate orders & handoff' : 'Prepare and bump routed tickets'}
-            </p>
+  const renderTicket = (order: Order) => {
+    const elapsedMins = getDurationMinutes(order.createdAt);
+    const [hbg, hfg] = headerColours(elapsedMins);
+    const visibleItems = showOtherStationItems ? order.items : order.items.filter(i => i.stationId === station.id);
+
+    // Combos inside a mixed order: each combo gets its strip with its own progress.
+    const comboCards: { key: string; name: string; items: OrderItem[] }[] = [];
+    if (!order.comboName) {
+      const byGroup = new Map<string, { key: string; name: string; items: OrderItem[] }>();
+      visibleItems.forEach((it) => {
+        if (!it.comboGroup || !it.comboName) return;
+        let g = byGroup.get(it.comboGroup);
+        if (!g) { g = { key: it.comboGroup, name: it.comboName, items: [] }; byGroup.set(it.comboGroup, g); comboCards.push(g); }
+        g.items.push(it);
+      });
+    }
+    const looseItems = comboCards.length ? visibleItems.filter((it) => !(it.comboGroup && it.comboName)) : visibleItems;
+
+    const hasMyStationItems = isPackingStation || order.items.some(i => i.stationId === station.id);
+    const isFadedEmpty = !hasMyStationItems && config?.fadeEmptyStationOrders !== false;
+    // Faded orders open compact (as in the design); "Show items" expands them as before.
+    const isExpanded = Boolean(isFadedEmpty && collapsedEmptyOrders[order.id]);
+    const isCompact = isFadedEmpty && !isExpanded;
+    const otherStationNames = [...new Set(order.items.map(i => stationNameOf(i.stationId)))].join(', ');
+    const orderPending = pendingBumps.filter(pb => pb.orderId === order.id && !order.items.some(i => i.id === pb.itemId && (i.stationId === station.id || isPackingStation)));
+
+    return (
+      <div
+        key={order.id}
+        id={`kds-ticket-${order.id}`}
+        data-ticket={order.id}
+        className="rounded-md overflow-hidden mb-2"
+        style={{ breakInside: tallTickets.split(',').includes(order.id) ? 'auto' : 'avoid', background: t.card, color: t.cardText, opacity: isFadedEmpty ? 0.72 : 1 }}
+      >
+        <div className="px-2.5 pt-2 pb-[7px]" style={{ background: hbg, color: hfg }}>
+          <div className="flex justify-between items-baseline gap-2">
+            <span className="text-[19px] font-extrabold leading-tight">{orderLabel(order)}</span>
+            <span className="text-sm font-bold text-right break-words min-w-0">{order.customerName}</span>
+          </div>
+          <div className="flex justify-between text-xs font-medium mt-0.5 gap-2">
+            <span>{elapsedMins}m · {shortTime(order.createdAt)}</span>
+            <span>{order.source}</span>
           </div>
         </div>
 
-        <div className="flex items-center gap-3 shrink-0 flex-wrap">
-          {/* Active Tickets Counter */}
-          <div className={`px-3 py-1 rounded-lg border text-center font-mono min-w-[70px] ${
-            kdsTheme === 'dark' ? 'bg-stone-950 border-stone-800' : 'bg-white border-stone-200'
-          }`}>
-            <span className="text-stone-500 text-[8px] block uppercase font-bold tracking-wider font-tech">Tickets</span>
-            <span className="font-extrabold text-sm">{activeOrders.length}</span>
+        <div className="flex items-center gap-2 px-2.5 py-1.5 text-[13px] font-semibold" style={{ color: t.sub }}>
+          <span className="flex-1 h-px" style={{ background: t.line }} />
+          {order.tableNumber || 'Takeaway'}
+          <span className="flex-1 h-px" style={{ background: t.line }} />
+        </div>
+
+        {order.notes && (
+          <div className="px-2.5 pt-0.5 pb-1.5 text-[13px] font-bold" style={{ color: '#B3141B' }}>Note: {order.notes}</div>
+        )}
+
+        {!hasMyStationItems && (
+          <div className="px-2.5 pt-1 pb-2.5 text-[13px] flex items-start justify-between gap-2" style={{ color: t.sub }}>
+            <span>Nothing for {station.name}. {order.items.length} {order.items.length === 1 ? 'item' : 'items'} at {otherStationNames}.</span>
+            {isFadedEmpty && showOtherStationItems && (
+              <button type="button" onClick={() => toggleOrderCollapse(order.id)} className="text-xs font-semibold underline shrink-0 cursor-pointer">
+                {isCompact ? 'Show items' : 'Compact'}
+              </button>
+            )}
           </div>
+        )}
 
-          {/* Grace period is Admin-only (Server Admin > General Settings) — no
-              selector on operational KDS screens, per client request to keep
-              the kitchen UI uncluttered. The station simply uses whatever
-              value Admin has configured (config.undoGracePeriodSeconds). */}
-
-          {/* Empty Orders Visibility Toggle */}
-          <button
-            id="btn-toggle-fade-empty"
-            onClick={() => {
-              if (config && onConfigChange) {
-                const currentVal = config.fadeEmptyStationOrders ?? true;
-                onConfigChange({ ...config, fadeEmptyStationOrders: !currentVal });
-                showToast(currentVal ? 'Empty orders set to normal view' : 'Empty orders set to faded/compact');
-              }
-            }}
-            title="Toggle whether orders with 0 items for this station appear faded and compact"
-            className={`px-2.5 py-1.5 rounded-lg border text-[10px] font-tech font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
-              config?.fadeEmptyStationOrders !== false
-                ? 'bg-amber-950/40 border-amber-800/80 text-amber-300'
-                : 'bg-stone-800 border-stone-700 text-stone-300'
-            }`}
-          >
-            {config?.fadeEmptyStationOrders !== false ? (
+        {!isCompact && (
+          <>
+            {order.comboName ? (
               <>
-                <EyeOff className="h-3.5 w-3.5 text-amber-400" /> EMPTY: FADED
+                {comboStrip(order.id, order.comboName, visibleItems)}
+                {renderSections(order, visibleItems)}
               </>
             ) : (
               <>
-                <Eye className="h-3.5 w-3.5 text-stone-400" /> EMPTY: FULL
+                {comboCards.map((g) => (
+                  <React.Fragment key={g.key}>
+                    {comboStrip(g.key, g.name, g.items)}
+                    {renderSections(order, g.items)}
+                  </React.Fragment>
+                ))}
+                {renderSections(order, looseItems)}
               </>
             )}
-          </button>
+          </>
+        )}
 
-          {/* History / Completed Orders Button */}
-          <button
-            id="btn-kds-history"
-            onClick={() => setShowHistoryModal(true)}
-            className={`px-3 py-1.5 rounded-lg border text-[10px] font-tech font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
-              isPackingStation
-                ? 'bg-indigo-950/80 border-indigo-700 text-indigo-200 hover:bg-indigo-900 shadow-sm ring-1 ring-indigo-500/40'
-                : kdsTheme === 'dark'
-                ? 'bg-stone-800 border-stone-700 text-stone-200 hover:bg-stone-700'
-                : 'bg-stone-100 border-stone-300 text-stone-700 hover:bg-stone-200'
-            }`}
-          >
-            <History className="h-4 w-4 text-indigo-400" />
-            <span>HISTORY</span>
-            {completedOrders.length > 0 && (
-              <span className="ml-1 px-1.5 py-0.2 bg-indigo-500 text-white rounded-full text-[9px] font-mono">
-                {completedOrders.length}
-              </span>
-            )}
-          </button>
+        {orderPending.length > 0 && (
+          <div className="flex justify-end gap-1.5 px-2.5 py-2" style={{ borderTop: `1px solid ${t.line}` }}>
+            {orderPending.map(undoButton)}
+          </div>
+        )}
 
-          {/* Out of stock control */}
-          <button
-            id="btn-kds-quick-stock"
-            onClick={() => setShowStockModal(true)}
-            className={`px-3 py-1.5 rounded-lg border text-[10px] font-tech font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
-              kdsTheme === 'dark'
-                ? 'bg-amber-950/60 border-amber-800 text-amber-300 hover:bg-amber-900/80'
-                : 'bg-amber-50 border-amber-200 text-amber-800 hover:bg-amber-100'
-            }`}
-          >
-            <PackageX className="h-4 w-4 text-amber-400" /> OUT OF STOCK
-          </button>
+        {isPackingStation && isStationLabelPrintingEnabled && (
+          <div className="flex justify-center" style={{ borderTop: `1px solid ${t.line}` }}>
+            <button
+              type="button"
+              id={`btn-ticket-reprint-docket-${order.id}`}
+              aria-label="Reprint docket"
+              onClick={() => { onReprintDocket?.(order.id); showToast(`Docket ${orderLabel(order)} sent to the printer`); }}
+              className="h-9 px-4 flex items-center gap-1.5 text-xs font-semibold cursor-pointer"
+              style={{ color: t.sub }}
+            >
+              <Printer className="h-4 w-4" /> Reprint docket
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  };
 
-          {/* Theme switcher */}
+  // ---------- Completed view (was the History pop-up) ----------
+  const historyFilters: { key: '15m' | '1h' | 'today' | 'all'; label: string }[] = [
+    { key: '15m', label: 'Last 15 mins' },
+    { key: '1h', label: 'Last 1 hour' },
+    { key: 'today', label: 'Today' },
+    { key: 'all', label: `All (${stationHistoryOrders.length})` },
+  ];
+
+  const renderCompleted = () => (
+    <div className="flex-1 min-h-0 overflow-y-auto p-3" style={{ color: t.panelText }} id="kds-completed-view">
+      <div className="flex flex-wrap gap-2 items-center mb-3">
+        {historyFilters.map((f) => (
           <button
-            id="btn-toggle-kds-theme"
-            onClick={() => setKdsTheme(t => t === 'dark' ? 'light' : 'dark')}
-            className={`px-2.5 py-1.5 rounded-lg border text-[10px] font-tech font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
-              kdsTheme === 'dark' 
-                ? 'bg-stone-800 hover:bg-stone-700 border-stone-700 text-orange-400' 
-                : 'bg-white hover:bg-stone-50 border-stone-200 text-stone-700'
-            }`}
+            key={f.key}
+            type="button"
+            id={`btn-history-filter-${f.key}`}
+            onClick={() => setHistoryFilter(f.key)}
+            className="h-10 px-4 rounded-lg text-[13px] font-semibold cursor-pointer"
+            style={historyFilter === f.key ? { background: t.segOn, color: t.segOnText } : { background: t.btn, color: t.barText }}
           >
-            {kdsTheme === 'dark' ? (
-              <>
-                <ToggleRight className="h-4 w-4 text-orange-400" /> KDS DARK
-              </>
-            ) : (
-              <>
-                <ToggleLeft className="h-4 w-4 text-stone-400" /> KDS LIGHT
-              </>
-            )}
+            {f.label}
+          </button>
+        ))}
+        <label className="ml-auto flex items-center gap-2 h-10 px-3 rounded-lg w-full sm:w-[300px]" style={{ background: t.card, color: t.cardText }}>
+          <Search className="h-4 w-4 shrink-0" />
+          <span className="sr-only">Search completed orders</span>
+          <input
+            type="text"
+            placeholder="Search order, name, table or item"
+            value={historySearchQuery}
+            onChange={e => setHistorySearchQuery(e.target.value)}
+            className="bg-transparent border-0 outline-none text-[13px] flex-1 min-w-0"
+            style={{ color: t.cardText }}
+          />
+          {historySearchQuery && (
+            <button type="button" onClick={() => setHistorySearchQuery('')} aria-label="Clear search" className="cursor-pointer"><X className="h-4 w-4" /></button>
+          )}
+        </label>
+      </div>
+
+      {filteredHistoryOrders.length === 0 ? (
+        <div className="text-[15px] px-2 py-10" style={{ color: t.strip }}>
+          No completed orders or items in this time range. Try a wider range or clear the search.
+        </div>
+      ) : (
+        <div className="grid gap-2 items-start" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${TICKET_MIN_WIDTH}px, 1fr))` }}>
+          {filteredHistoryOrders.map(order => {
+            const completedAgoMins = getDurationMinutes(order.completedAt || order.createdAt);
+            return (
+              <div key={order.id} className="rounded-md overflow-hidden" style={{ background: t.card, color: t.cardText }} id={`history-order-${order.id}`}>
+                <div className="px-2.5 py-2" style={{ background: '#D6D6D6', color: '#111111' }}>
+                  <div className="flex justify-between gap-2">
+                    <span className="text-[17px] font-extrabold">{orderLabel(order)}</span>
+                    <span className="text-[13px] font-bold text-right">{order.customerName}</span>
+                  </div>
+                  <div className="text-xs mt-0.5 flex justify-between gap-2">
+                    <span>{order.status === 'completed' ? `Completed ${shortTime(order.completedAt || order.createdAt)} (${completedAgoMins}m ago)` : `Started ${shortTime(order.createdAt)}`}</span>
+                    <span className="font-semibold">{order.status === 'completed' ? 'Order completed' : 'In progress'}</span>
+                  </div>
+                  <div className="text-xs mt-0.5" style={{ color: '#333' }}>
+                    {[order.tableNumber || 'Takeaway', order.type, order.comboName ? `Combo: ${order.comboName}` : ''].filter(Boolean).join(' · ')}
+                  </div>
+                </div>
+                {order.items.map(item => {
+                  const isOwnStationItem = item.stationId === station.id;
+                  const canRecallThisItem = isPackingStation || isOwnStationItem;
+                  const itemStationName = allStations.find(s => s.id === item.stationId)?.name;
+                  return (
+                    <div key={item.id} className="flex items-center gap-2 px-2.5 py-1.5 text-sm" style={{ borderTop: `1px solid ${t.line}` }}>
+                      <span className="font-bold w-5 shrink-0">{item.quantity}</span>
+                      <span className="flex-1 min-w-0">
+                        <span className="font-semibold block break-words">
+                          {item.name}
+                          {item.status === 'recalled' && <span className="ml-1.5 align-middle">{pill('Recalled', '#FAD4D6', '#8A0F15')}</span>}
+                        </span>
+                        {item.modifiers && item.modifiers.length > 0 && (
+                          <span className="block text-xs" style={{ color: MOD_RED }}>{item.modifiers.join(', ')}</span>
+                        )}
+                        <span className="block text-[11px]" style={{ color: t.sub }}>{itemStationName || 'Kitchen'}{isOwnStationItem && !isPackingStation ? ' · this station' : ''}</span>
+                      </span>
+                      {isStationLabelPrintingEnabled && (isPackingStation || isOwnStationItem) && (
+                        <button
+                          type="button"
+                          id={`btn-reprint-label-${order.id}-${item.id}`}
+                          onClick={() => { onManualReprint?.(order.id, item.id, station.id); showToast(`Reprinted label for ${item.name}`); }}
+                          title="Reprint item label without recall"
+                          className="h-8 px-2.5 rounded-md text-xs font-semibold cursor-pointer shrink-0"
+                          style={{ border: `1px solid ${t.line}`, color: t.cardText }}
+                        >
+                          Label
+                        </button>
+                      )}
+                      {canRecallThisItem ? (
+                        <button
+                          type="button"
+                          id={`btn-recall-item-${order.id}-${item.id}`}
+                          onClick={() => {
+                            onItemRecall?.(order.id, item.id);
+                            showToast(`Recalled ${item.name} to ${itemStationName || 'its station'}`);
+                            openTickets();
+                          }}
+                          title={`Recall ${item.name} for remake`}
+                          className="h-8 px-2.5 rounded-md text-xs font-bold cursor-pointer shrink-0"
+                          style={{ background: '#111111', color: '#FFFFFF' }}
+                        >
+                          Recall
+                        </button>
+                      ) : (
+                        <span className="text-[11px] font-semibold shrink-0" style={{ color: t.sub }} title={`Routed to ${itemStationName || 'another station'}. Recall it there or at Packing & Pass.`}>
+                          {itemStationName ? `${itemStationName.replace(' Station', '')} only` : 'Other station'}
+                        </span>
+                      )}
+                    </div>
+                  );
+                })}
+                {order.notes && (
+                  <div className="px-2.5 py-1.5 text-xs font-bold" style={{ borderTop: `1px solid ${t.line}`, color: '#B3141B' }}>Note: {order.notes}</div>
+                )}
+                <div className="px-2.5 py-2 flex gap-1.5 flex-wrap" style={{ borderTop: `1px solid ${t.line}` }}>
+                  {isPackingStation ? (
+                    <>
+                      <button
+                        type="button"
+                        id={`btn-recall-order-${order.id}`}
+                        onClick={() => {
+                          onOrderRecall?.(order.id);
+                          showToast(`Order ${orderLabel(order)} recalled to the kitchen`);
+                          openTickets();
+                        }}
+                        className="h-9 px-2.5 rounded-md text-xs font-bold cursor-pointer"
+                        style={{ background: '#B3141B', color: '#FFFFFF' }}
+                      >
+                        Recall entire order
+                      </button>
+                      {isStationLabelPrintingEnabled && (
+                        <button
+                          type="button"
+                          id={`btn-reprint-docket-${order.id}`}
+                          onClick={() => { onReprintDocket?.(order.id); showToast(`Docket ${orderLabel(order)} sent to the ${station.name} printer`); }}
+                          className="h-9 px-2.5 rounded-md text-xs font-semibold cursor-pointer"
+                          style={{ border: `1px solid ${t.line}`, color: t.cardText }}
+                        >
+                          Reprint docket
+                        </button>
+                      )}
+                    </>
+                  ) : (
+                    <span className="text-xs" style={{ color: t.sub }}>Whole-order recall is done at Packing &amp; Pass</span>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+      <p className="text-xs mt-3" style={{ color: t.strip }}>Showing {filteredHistoryOrders.length} of {stationHistoryOrders.length} orders ({completedOrders.length} completed)</p>
+    </div>
+  );
+
+  // ---------- Layout ----------
+  const drawerButton = (id: string, label: string, onClick: () => void, value?: string) => (
+    <button
+      type="button"
+      id={id}
+      onClick={onClick}
+      className="w-full h-12 px-3 rounded-lg flex items-center justify-between text-[15px] font-semibold cursor-pointer text-left"
+      style={{ color: t.panelText }}
+    >
+      <span>{label}</span>
+      {value && <span className="text-[13px] font-medium" style={{ color: t.panelSub }}>{value}</span>}
+    </button>
+  );
+
+  return (
+    <div
+      className={`relative overflow-hidden flex flex-col font-[family-name:var(--font-ui)] ${fullScreen ? 'h-screen' : 'h-[780px] rounded-xl'}`}
+      style={{ background: t.bg }}
+      id="kds-station-screen"
+      data-theme={kdsTheme}
+    >
+      {/* Thin status line */}
+      <div className="h-[30px] shrink-0 flex items-center justify-between gap-3 px-3.5 text-xs font-medium" style={{ color: t.strip }} id="kds-status-line">
+        <span className="truncate">{station.name}{statusLine?.venueName ? ` · ${statusLine.venueName}` : ''}</span>
+        {statusLine && (
+          <span className="flex items-center gap-4 shrink-0">
+            <span className="flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full" style={{ background: statusLine.online ? '#22a35a' : '#B3141B' }} />
+              {statusLine.online ? 'Online' : 'Offline'}
+            </span>
+            <span className="hidden sm:inline">{statusLine.backendText}</span>
+            <span className="hidden sm:inline">{statusLine.printersText}</span>
+            <span className="hidden md:inline">Offline queue {statusLine.offlineQueue}</span>
+          </span>
+        )}
+      </div>
+
+      {/* Top bar */}
+      <div className="h-14 shrink-0 flex items-center gap-2 px-2.5" style={{ background: t.bar, borderBottom: `1px solid ${t.barLine}` }}>
+        <button
+          type="button"
+          id="btn-kds-menu"
+          aria-label="Menu"
+          onClick={() => setDrawerOpen(true)}
+          className="w-11 h-11 rounded-lg flex items-center justify-center cursor-pointer shrink-0"
+          style={{ background: t.btn, color: t.barText }}
+        >
+          <MenuIcon className="h-5 w-5" strokeWidth={2.2} />
+        </button>
+        <button
+          type="button"
+          id="btn-kds-all-day"
+          onClick={() => setShowAllDay(v => !v)}
+          className="h-11 px-3.5 rounded-lg text-sm font-semibold cursor-pointer shrink-0"
+          style={showAllDay ? (kdsTheme === 'dark' ? { background: t.segOn, color: t.segOnText } : { background: '#111111', color: '#FFFFFF' }) : { background: t.btn, color: t.barText }}
+        >
+          All day
+        </button>
+        <div className="flex-1 flex justify-center min-w-0">
+          <div className="flex rounded-lg p-[3px]" style={{ background: t.seg }}>
+            <button
+              type="button"
+              id="btn-kds-history"
+              onClick={openCompleted}
+              className="h-[38px] w-[110px] sm:w-[170px] rounded-md text-sm font-semibold cursor-pointer"
+              style={view === 'completed' ? { background: t.segOn, color: t.segOnText } : { background: 'transparent', color: t.segOff }}
+            >
+              Completed
+            </button>
+            <button
+              type="button"
+              id="btn-kds-open"
+              onClick={openTickets}
+              className="h-[38px] w-[110px] sm:w-[170px] rounded-md text-sm font-semibold cursor-pointer"
+              style={view === 'open' ? { background: t.segOn, color: t.segOnText } : { background: 'transparent', color: t.segOff }}
+            >
+              {activeOrders.length} open
+            </button>
+          </div>
+        </div>
+        <div className="flex items-center gap-1 rounded-lg p-[3px] shrink-0" style={{ background: t.btn }}>
+          <button type="button" id="btn-kds-page-prev" aria-label="Previous page" disabled={page === 0 || view !== 'open'} onClick={() => setPage(p => Math.max(0, p - 1))} className="w-10 h-[38px] flex items-center justify-center cursor-pointer disabled:opacity-40" style={{ color: t.barText }}>
+            <ChevronLeft className="h-4 w-4" strokeWidth={2.4} />
+          </button>
+          <span className="min-w-[28px] text-center text-sm font-semibold" style={{ color: t.barText }} id="kds-page-number">{page + 1}</span>
+          <button type="button" id="btn-kds-page-next" aria-label="Next page" disabled={page >= pageCount - 1 || view !== 'open'} onClick={() => setPage(p => Math.min(pageCount - 1, p + 1))} className="w-10 h-[38px] flex items-center justify-center cursor-pointer disabled:opacity-40" style={{ color: t.barText }}>
+            <ChevronRight className="h-4 w-4" strokeWidth={2.4} />
           </button>
         </div>
       </div>
 
-      {/* Real-time Undo Grace Period Banner & Countdown Dock */}
-      {pendingBumps && pendingBumps.length > 0 && (
-        <motion.div
-          initial={{ opacity: 0, y: -8 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -8 }}
-          className="bg-[#2D1412] text-[#EDD7A1] border-2 border-[#E5A330] rounded-xl p-3.5 shadow-2xl flex flex-col md:flex-row justify-between items-start md:items-center gap-3 relative overflow-hidden"
-        >
-          <div className="flex items-center gap-3">
-            <div className="p-2 bg-[#E5A330] text-[#3F1C1A] rounded-lg shadow-sm animate-pulse">
-              <Undo2 className="h-5 w-5" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="text-sm font-tech font-black uppercase text-[#EDD7A1] tracking-wider">
-                  UNDO GRACE PERIOD ACTIVE
-                </span>
-                <span className="bg-[#E5A330] text-[#3F1C1A] font-mono font-black text-xs px-2 py-0.5 rounded-full shadow-xs animate-bounce">
-                  {pendingBumps[0].secondsRemaining}s
-                </span>
-              </div>
-              <p className="text-[11px] text-[#EDD7A1]/80 font-mono mt-0.5">
-                Print jobs, final dockets, and customer pickup status delayed during grace window.
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 flex-wrap w-full md:w-auto">
-            {pendingBumps.map(pb => (
-              <button
-                key={pb.id}
-                id={`btn-undo-bump-bar-${pb.id}`}
-                onClick={() => {
-                  onUndoBump?.(pb.id);
-                  showToast(`Bump undone for ${pb.type === 'order_complete' ? 'Order' : 'Item'} #${pb.orderId.slice(-4).toUpperCase()}!`);
-                }}
-                className="px-4 py-2 bg-[#E5A330] hover:bg-[#d69320] text-[#3F1C1A] font-tech font-black text-xs rounded-lg shadow-md flex items-center gap-2 cursor-pointer active:scale-95 transition-all uppercase tracking-wider"
-              >
-                <Undo className="h-4 w-4 stroke-[3]" />
-                <span>UNDO {pb.type === 'order_complete' ? 'COMPLETE' : 'BUMP'} (#{pb.orderId.slice(-4).toUpperCase()})</span>
-                <span className="bg-[#3F1C1A] text-[#EDD7A1] text-[10px] font-mono px-1.5 py-0.2 rounded font-bold">
-                  {pb.secondsRemaining}s
-                </span>
-              </button>
-            ))}
-          </div>
-        </motion.div>
-      )}
-
-      {/* Floating Action Feedback Toast */}
-      {feedbackToast && (
-        <div className="fixed bottom-6 right-6 z-50 bg-[#3F1C1A] text-[#EDD7A1] border-2 border-[#E5A330] px-4 py-3 rounded-xl shadow-2xl flex items-center gap-3 font-tech text-xs animate-bounce">
-          <Sparkles className="h-4 w-4 text-[#E5A330]" />
-          <span>{feedbackToast}</span>
-        </div>
-      )}
-
-      {/* History & Completed Orders Modal */}
-      {showHistoryModal && (
-        <div className="fixed inset-0 bg-black/80 backdrop-blur-md z-50 flex items-center justify-center p-4">
-          <div className="bg-[#2D1412] text-[#EDD7A1] border-2 border-[#E5A330]/60 rounded-2xl max-w-4xl w-full p-6 shadow-2xl flex flex-col max-h-[90vh] relative">
-            
-            {/* Modal Header */}
-            <div className="flex justify-between items-start pb-4 border-b border-[#454024] mb-4">
-              <div>
-                <div className="flex items-center gap-2">
-                  <div className="p-2 bg-indigo-950/80 border border-indigo-700/80 rounded-xl text-indigo-300">
-                    <History className="h-6 w-6" />
+      {view === 'completed' ? renderCompleted() : (
+        <div className="flex-1 min-h-0 flex">
+          <div className="flex-1 min-w-0 p-2 flex">
+            <div ref={pagerRef} className="flex-1 min-w-0 overflow-hidden" id="kds-ticket-pages">
+              <div className="h-full" style={{ columnCount: cols, columnGap: COLUMN_GAP, columnFill: 'auto' }}>
+                {activeOrders.map(renderTicket)}
+                {activeOrders.length === 0 && (
+                  <div className="text-[15px] p-8" style={{ color: t.strip, columnSpan: 'all' }}>
+                    No open tickets. New orders from Square show up here straight away.
                   </div>
-                  <div>
-                    <h2 className="text-xl font-display font-black uppercase text-[#EDD7A1] tracking-wider">
-                      {isPackingStation ? 'Packing & Pass History & Recall' : `${station.name} History & Recall`}
-                    </h2>
-                    <p className="text-xs text-[#EDD7A1]/70 font-mono">
-                      {isPackingStation 
-                        ? (isStationLabelPrintingEnabled
-                            ? 'Fast lookup, reprint labels/dockets, recall items from any station, or recall entire orders.' 
-                            : 'Fast lookup, recall items from any station, or recall entire orders.')
-                        : (isStationLabelPrintingEnabled
-                            ? `View recently completed items for ${station.name}. Reprint item labels or recall items directly for remake.`
-                            : `View recently completed items for ${station.name}. Recall your station's items directly for remake.`)}
-                    </p>
-                  </div>
-                </div>
-              </div>
-              <button
-                id="btn-close-history-modal"
-                onClick={() => setShowHistoryModal(false)}
-                className="text-[#EDD7A1]/60 hover:text-[#EDD7A1] p-1.5 rounded-xl hover:bg-[#3F1C1A] transition-colors"
-              >
-                <X className="h-6 w-6" />
-              </button>
-            </div>
-
-            {/* Quick Filters & Search Bar */}
-            <div className="flex flex-col sm:flex-row gap-3 mb-4">
-              {/* Quick Filters */}
-              <div className="flex items-center gap-1.5 p-1 bg-[#1C0B0A] rounded-xl border border-[#454024] shrink-0">
-                <button
-                  onClick={() => setHistoryFilter('15m')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-tech font-bold transition-all ${
-                    historyFilter === '15m'
-                      ? 'bg-[#E5A330] text-[#3F1C1A] shadow-sm'
-                      : 'text-[#EDD7A1]/70 hover:text-[#EDD7A1]'
-                  }`}
-                >
-                  LAST 15 MINS
-                </button>
-                <button
-                  onClick={() => setHistoryFilter('1h')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-tech font-bold transition-all ${
-                    historyFilter === '1h'
-                      ? 'bg-[#E5A330] text-[#3F1C1A] shadow-sm'
-                      : 'text-[#EDD7A1]/70 hover:text-[#EDD7A1]'
-                  }`}
-                >
-                  LAST 1 HOUR
-                </button>
-                <button
-                  onClick={() => setHistoryFilter('today')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-tech font-bold transition-all ${
-                    historyFilter === 'today'
-                      ? 'bg-[#E5A330] text-[#3F1C1A] shadow-sm'
-                      : 'text-[#EDD7A1]/70 hover:text-[#EDD7A1]'
-                  }`}
-                >
-                  TODAY
-                </button>
-                <button
-                  onClick={() => setHistoryFilter('all')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-tech font-bold transition-all ${
-                    historyFilter === 'all'
-                      ? 'bg-[#E5A330] text-[#3F1C1A] shadow-sm'
-                      : 'text-[#EDD7A1]/70 hover:text-[#EDD7A1]'
-                  }`}
-                >
-                  ALL ({stationHistoryOrders.length})
-                </button>
-              </div>
-
-              {/* Search input */}
-              <div className="relative flex-1">
-                <Search className="h-4 w-4 absolute left-3 top-3 text-[#E5A330]" />
-                <input
-                  type="text"
-                  placeholder="Search by order #, customer, table, or item name..."
-                  value={historySearchQuery}
-                  onChange={e => setHistorySearchQuery(e.target.value)}
-                  className="w-full bg-[#1C0B0A] border border-[#454024] rounded-xl pl-9 pr-4 py-2 text-xs font-mono text-[#EDD7A1] placeholder-[#EDD7A1]/40 focus:outline-none focus:border-[#E5A330]"
-                />
-                {historySearchQuery && (
-                  <button
-                    onClick={() => setHistorySearchQuery('')}
-                    className="absolute right-3 top-2.5 text-[#EDD7A1]/40 hover:text-[#EDD7A1]"
-                  >
-                    <X className="h-4 w-4" />
-                  </button>
                 )}
               </div>
             </div>
-
-            {/* Completed Orders List */}
-            <div className="flex-1 overflow-y-auto space-y-3 pr-1">
-              {filteredHistoryOrders.length === 0 ? (
-                <div className="text-center py-12 border-2 border-dashed border-[#454024] rounded-2xl bg-[#1C0B0A]/50 p-6">
-                  <Clock className="h-10 w-10 text-[#E5A330]/40 mx-auto mb-2" />
-                  <p className="font-tech font-bold text-sm text-[#EDD7A1]/80 uppercase">No completed orders or items found in this filter range</p>
-                  <p className="text-xs font-mono text-[#EDD7A1]/50 mt-1">
-                    Try selecting a wider timeframe or clear your search query.
-                  </p>
-                </div>
-              ) : (
-                filteredHistoryOrders.map(order => {
-                  const completedAgoMins = getDurationMinutes(order.completedAt || order.createdAt);
-                  return (
-                    <div
-                      key={order.id}
-                      className="bg-[#1C0B0A] border border-[#454024] rounded-xl p-4 transition-all hover:border-[#E5A330]/50 space-y-3"
-                    >
-                      {/* Order Summary Row */}
-                      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 border-b border-[#3F1C1A] pb-3">
-                        <div className="flex items-center gap-3 flex-wrap">
-                          <span className="font-mono text-base font-black text-[#E5A330] bg-[#3F1C1A] px-2.5 py-1 rounded-lg border border-[#454024]">
-                            #{orderLabel(order).slice(-4).toUpperCase()}
-                          </span>
-                          <div>
-                            <div className="flex items-center gap-2">
-                              <span className="font-tech font-black text-sm uppercase text-white">
-                                {order.customerName}
-                              </span>
-                              {order.tableNumber && (
-                                <span className="text-[10px] font-mono font-bold bg-[#E5A330]/20 text-[#E5A330] border border-[#E5A330]/40 px-2 py-0.5 rounded">
-                                  TABLE {order.tableNumber}
-                                </span>
-                              )}
-                              <span className="text-[10px] font-tech font-bold uppercase bg-stone-800 text-stone-300 px-2 py-0.5 rounded">
-                                {order.type}
-                              </span>
-                              {order.comboName && (
-                                <span className="text-[10px] font-tech font-black uppercase bg-[#E5A330] text-[#3F1C1A] px-2 py-0.5 rounded">
-                                  ★ {order.comboName}
-                                </span>
-                              )}
-                              <span className={`text-[9px] font-tech font-extrabold uppercase px-1.5 py-0.5 rounded border ${
-                                order.status === 'completed'
-                                  ? 'bg-emerald-950/70 border-emerald-700 text-emerald-300'
-                                  : 'bg-amber-950/70 border-amber-700 text-amber-300'
-                              }`}>
-                                {order.status === 'completed' ? 'ORDER COMPLETED' : 'IN PROGRESS'}
-                              </span>
-                            </div>
-                            <div className="text-[11px] font-mono text-stone-400 mt-0.5 flex items-center gap-2">
-                              <span>{order.status === 'completed' ? `Completed ${formatTime(order.completedAt || order.createdAt)} (${completedAgoMins}m ago)` : `Started ${formatTime(order.createdAt)}`}</span>
-                              <span>•</span>
-                              <span>{order.items.length} items</span>
-                            </div>
-                          </div>
-                        </div>
-
-                        {/* Order Level Master Actions */}
-                        <div className="flex items-center gap-2 flex-wrap">
-                          {/* Recall Entire Order Button (Only Packing & Pass station has authority to recall entire order) */}
-                          {isPackingStation ? (
-                            <button
-                              id={`btn-recall-order-${order.id}`}
-                              onClick={() => {
-                                onOrderRecall?.(order.id);
-                                showToast(`Order #${orderLabel(order).slice(-4).toUpperCase()} recalled to kitchen!`);
-                                setShowHistoryModal(false);
-                              }}
-                              className="px-3 py-1.5 bg-rose-600 hover:bg-rose-500 border border-rose-400 text-white rounded-lg text-xs font-tech font-black flex items-center gap-1.5 cursor-pointer shadow-md transition-all active:scale-95 uppercase tracking-wider"
-                            >
-                              <RotateCcw className="h-3.5 w-3.5 stroke-[2.5]" />
-                              RECALL ENTIRE ORDER
-                            </button>
-                          ) : (
-                            <div className="px-2.5 py-1 bg-stone-900 border border-stone-800 rounded-lg text-[10px] font-tech text-stone-400 flex items-center gap-1.5" title="Full order recall is restricted to Packing & Pass station">
-                              <ShieldAlert className="h-3.5 w-3.5 text-stone-500" />
-                              <span>FULL RECALL AT PACKING ONLY</span>
-                            </div>
-                          )}
-
-                          {/* Reprint Docket Button (Available only if station has Label Printing ON and is the designated docket-handling station: Packing & Pass) */}
-                          {isStationLabelPrintingEnabled && isPackingStation && (
-                            <button
-                              id={`btn-reprint-docket-${order.id}`}
-                              onClick={() => {
-                                onReprintDocket?.(order.id);
-                                showToast(`Sent Docket #${orderLabel(order).slice(-4).toUpperCase()} to ${station.name} Printer!`);
-                              }}
-                              className="px-3 py-1.5 bg-stone-800 hover:bg-stone-700 border border-stone-600 text-stone-200 rounded-lg text-xs font-tech font-bold flex items-center gap-1.5 cursor-pointer transition-all active:scale-95"
-                            >
-                              <Receipt className="h-3.5 w-3.5 text-[#E5A330]" />
-                              REPRINT DOCKET
-                            </button>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* Items breakdown list */}
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                        {order.items.map(item => {
-                          const itemStation = allStations.find(s => s.id === item.stationId);
-                          const isOwnStationItem = item.stationId === station.id;
-                          // Can recall if this device is Packing & Pass OR if item belongs to this station
-                          const canRecallThisItem = isPackingStation || isOwnStationItem;
-
-                          return (
-                            <div
-                              key={item.id}
-                              className={`border rounded-lg p-2.5 flex justify-between items-center text-xs transition-all ${
-                                isOwnStationItem && !isPackingStation
-                                  ? 'bg-[#381816] border-[#E5A330]/60'
-                                  : 'bg-[#2D1412] border-[#454024]'
-                              }`}
-                            >
-                              <div className="pr-2">
-                                <div className="flex items-center gap-1.5">
-                                  <span className="font-bold text-[#E5A330] font-mono">{item.quantity}x</span>
-                                  <span className="font-bold text-white uppercase">{item.name}</span>
-                                  {isOwnStationItem && !isPackingStation && (
-                                    <span className="text-[8px] font-tech font-extrabold bg-[#E5A330] text-[#3F1C1A] px-1.5 py-0.2 rounded">
-                                      THIS STATION
-                                    </span>
-                                  )}
-                                  {item.status === 'recalled' && (
-                                    <span className="text-[8px] font-tech bg-rose-500/20 border border-rose-500/40 text-rose-400 px-1.5 py-0.2 rounded font-bold shrink-0">
-                                      RECALLED
-                                    </span>
-                                  )}
-                                </div>
-                                {item.modifiers && item.modifiers.length > 0 && (
-                                  <div className="text-[10px] text-amber-300/80 font-mono mt-0.5">
-                                    + {item.modifiers.join(', ')}
-                                  </div>
-                                )}
-                                <span className="text-[9px] text-stone-400 font-tech uppercase block mt-0.5">
-                                  {itemStation?.name || 'Kitchen'}
-                                </span>
-                              </div>
-
-                              <div className="flex items-center gap-1.5 shrink-0">
-                                {/* Reprint Label Button (Rendered only when Label Printing is ON and for own station items or Packing Pass) */}
-                                {isStationLabelPrintingEnabled && (isPackingStation || isOwnStationItem) && (
-                                  <button
-                                    id={`btn-reprint-label-${order.id}-${item.id}`}
-                                    onClick={() => {
-                                      onManualReprint?.(order.id, item.id, station.id);
-                                      showToast(`Reprinted label for ${item.name}`);
-                                    }}
-                                    title="Reprint Item Label without recall"
-                                    className="p-1.5 bg-indigo-950 hover:bg-indigo-900 border border-indigo-700 text-indigo-200 rounded-md text-[10px] font-tech font-bold flex items-center gap-1 cursor-pointer transition-all"
-                                  >
-                                    <Printer className="h-3 w-3" />
-                                    <span className="hidden sm:inline">LABEL</span>
-                                  </button>
-                                )}
-
-                                {/* Recall Single Item (Own Station OR Packing & Pass) */}
-                                {canRecallThisItem ? (
-                                  <button
-                                    id={`btn-recall-item-${order.id}-${item.id}`}
-                                    onClick={() => {
-                                      onItemRecall?.(order.id, item.id);
-                                      showToast(`Item "${item.name}" recalled for remake at ${itemStation?.name || 'station'}!`);
-                                      setShowHistoryModal(false);
-                                    }}
-                                    title={`Recall ${item.name} for remake`}
-                                    className="p-1.5 bg-rose-950 hover:bg-rose-900 border border-rose-700 text-rose-200 rounded-md text-[10px] font-tech font-bold flex items-center gap-1 cursor-pointer transition-all active:scale-95"
-                                  >
-                                    <Undo className="h-3 w-3" />
-                                    <span className="hidden sm:inline">RECALL</span>
-                                  </button>
-                                ) : (
-                                  <span 
-                                    className="px-2 py-1 bg-stone-900/80 border border-stone-800 text-stone-500 rounded text-[9px] font-tech font-bold uppercase"
-                                    title={`Item routed to ${itemStation?.name || 'other station'}. Recall is only allowed at that station or Packing & Pass.`}
-                                  >
-                                    {itemStation?.name ? `${itemStation.name.replace(' Station', '')} ONLY` : 'OTHER STATION'}
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-
-                      {order.notes && (
-                        <div className="text-[10px] font-mono bg-amber-950/40 border border-amber-900/60 text-amber-300 px-3 py-1.5 rounded-lg flex items-center gap-2">
-                          <AlertTriangle className="h-3 w-3 text-amber-400 shrink-0" />
-                          <span>* {order.notes}</span>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })
-              )}
-            </div>
-
-            {/* Modal Footer */}
-            <div className="pt-4 border-t border-[#454024] mt-4 flex justify-between items-center text-xs font-mono text-[#EDD7A1]/60">
-              <span>Showing {filteredHistoryOrders.length} of {completedOrders.length} completed orders</span>
-              <button
-                onClick={() => setShowHistoryModal(false)}
-                className="px-4 py-2 bg-[#3F1C1A] hover:bg-[#454024] text-[#EDD7A1] rounded-xl font-tech font-bold cursor-pointer"
-              >
-                CLOSE HISTORY
-              </button>
-            </div>
           </div>
+          {showAllDay && (
+            <div className="w-[280px] shrink-0 p-4 overflow-y-auto" style={{ background: t.panel, color: t.panelText, borderLeft: `1px solid ${t.panelLine}` }} id="all-day-counts-panel">
+              <div className="flex justify-between items-center">
+                <span className="text-[17px] font-extrabold">All day</span>
+                <button type="button" aria-label="Close all day" onClick={() => setShowAllDay(false)} className="w-9 h-9 flex items-center justify-center cursor-pointer" style={{ color: t.panelText }}>
+                  <X className="h-[18px] w-[18px]" strokeWidth={2.4} />
+                </button>
+              </div>
+              <div className="text-xs mt-0.5 mb-3" style={{ color: t.panelSub }}>
+                {isPackingStation ? 'Ready to pack at Packing & Pass' : `Still to make at ${station.name}`}
+              </div>
+              {allDayCounts.length === 0 ? (
+                <div className="text-sm" style={{ color: t.panelSub }}>Nothing waiting.</div>
+              ) : allDayCounts.map((a) => (
+                <div key={a.id} className="flex gap-3 py-[9px] text-[15px]" style={{ borderBottom: `1px solid ${t.panelLine}` }}>
+                  <span className="font-extrabold w-7 shrink-0">{a.qty}</span>
+                  <span className="font-semibold">{a.name}</span>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
-      {/* Stock Management Modal overlay */}
-      {showStockModal && (
-        <div className="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-[#3F1C1A] text-[#EDD7A1] border-2 border-[#454024] rounded-2xl max-w-lg w-full p-6 shadow-2xl relative">
-            <button
-              onClick={() => setShowStockModal(false)}
-              className="absolute top-4 right-4 text-[#EDD7A1]/60 hover:text-[#EDD7A1] p-1 rounded-lg hover:bg-[#454024]"
-            >
-              <X className="h-5 w-5" />
-            </button>
+      {/* Toast */}
+      {feedbackToast && (
+        <div className="absolute left-1/2 top-24 -translate-x-1/2 z-40 rounded-[10px] px-[18px] py-3 text-sm font-semibold shadow-lg" style={{ background: '#1F1F1F', color: '#FFFFFF' }}>
+          {feedbackToast}
+        </div>
+      )}
 
-            <div className="flex items-center gap-2 mb-2">
-              <PackageX className="h-6 w-6 text-[#E5A330]" />
-              <h2 className="text-lg font-black uppercase text-[#EDD7A1] tracking-wide">
-                Out of Stock
-              </h2>
+      {/* Pop-ups from the app (Check this label, printer status) */}
+      {alerts && <div className="absolute right-4 bottom-4 z-30 w-[340px] max-w-[calc(100%-2rem)] space-y-2">{alerts}</div>}
+
+      {/* Menu */}
+      {drawerOpen && (
+        <div className="absolute inset-0 z-40 flex" id="kds-menu-drawer">
+          <div className="w-[300px] max-w-[85%] h-full overflow-y-auto p-3 flex flex-col gap-1" style={{ background: t.panel, color: t.panelText }}>
+            <div className="flex items-center justify-between px-2 pb-2">
+              <span className="text-[17px] font-extrabold">{station.name}</span>
+              <button type="button" aria-label="Close menu" id="btn-kds-menu-close" onClick={() => setDrawerOpen(false)} className="w-9 h-9 flex items-center justify-center cursor-pointer" style={{ color: t.panelText }}>
+                <X className="h-[18px] w-[18px]" strokeWidth={2.4} />
+              </button>
             </div>
-            <p className="text-xs text-[#EDD7A1]/70 mb-4 font-mono">
-              Toggle items out of stock directly from the kitchen screen. Unavailable items will be greyed out in POS.
-            </p>
+            {drawerButton('btn-kds-menu-all-day', 'All day', () => { setShowAllDay(true); setDrawerOpen(false); })}
+            {drawerButton('btn-kds-quick-stock', 'Out of stock', () => { setShowStockModal(true); setDrawerOpen(false); })}
+            {config && onConfigChange && drawerButton(
+              'btn-toggle-fade-empty',
+              'Orders with nothing for this station',
+              () => {
+                const currentVal = config.fadeEmptyStationOrders ?? true;
+                onConfigChange({ ...config, fadeEmptyStationOrders: !currentVal });
+                showToast(currentVal ? 'Orders with nothing for this station: full' : 'Orders with nothing for this station: faded');
+              },
+              config.fadeEmptyStationOrders !== false ? 'Faded' : 'Full'
+            )}
+            {drawerButton('btn-toggle-kds-theme', 'Appearance', () => setKdsTheme(th => th === 'dark' ? 'light' : 'dark'), kdsTheme === 'dark' ? 'Dark' : 'Light')}
+            {menuExtras && (
+              <div className="mt-auto pt-3 flex flex-col gap-1" style={{ borderTop: `1px solid ${t.panelLine}` }} onClick={() => setDrawerOpen(false)}>
+                {menuExtras}
+              </div>
+            )}
+          </div>
+          <button type="button" aria-label="Close menu" className="flex-1 h-full cursor-default" style={{ background: 'rgba(0,0,0,.45)' }} onClick={() => setDrawerOpen(false)} />
+        </div>
+      )}
 
-            <div className="relative mb-4">
-              <Search className="h-4 w-4 absolute left-3 top-2.5 text-[#E5A330]" />
+      {/* Out of stock */}
+      {showStockModal && (
+        <div className="absolute inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,.55)' }} id="kds-stock-modal">
+          <div className="w-[540px] max-w-full rounded-xl p-[18px] max-h-full flex flex-col" style={{ background: t.panel, color: t.panelText }}>
+            <div className="flex justify-between items-center">
+              <span className="text-lg font-extrabold">Out of stock</span>
+              <button type="button" aria-label="Close" id="btn-close-stock-modal" onClick={() => setShowStockModal(false)} className="w-10 h-10 flex items-center justify-center cursor-pointer" style={{ color: t.panelText }}>
+                <X className="h-[18px] w-[18px]" strokeWidth={2.4} />
+              </button>
+            </div>
+            <p className="text-xs mt-0.5" style={{ color: t.panelSub }}>Mark items out of stock from the kitchen screen. Out-of-stock items show greyed out.</p>
+            <label className="flex items-center gap-2 h-[42px] px-3 my-2.5 rounded-lg" style={{ border: `1px solid ${t.panelLine}` }}>
+              <Search className="h-4 w-4 shrink-0" />
+              <span className="sr-only">Search menu</span>
               <input
                 type="text"
-                placeholder="Search menu items..."
+                placeholder="Search menu items"
                 value={stockSearchQuery}
                 onChange={e => setStockSearchQuery(e.target.value)}
-                className="w-full bg-[#2D1412] border border-[#454024] rounded-xl pl-9 pr-4 py-2 text-xs font-mono text-[#EDD7A1] focus:outline-none focus:border-[#E5A330]"
+                className="bg-transparent border-0 outline-none flex-1 min-w-0 text-sm"
+                style={{ color: t.panelText }}
               />
-            </div>
-
-            <div className="max-h-80 overflow-y-auto space-y-2 pr-1">
+            </label>
+            <div className="overflow-y-auto max-h-[380px]">
               {menuItems
                 .filter(i => isPackingStation || (i.stationIds && i.stationIds.length ? i.stationIds.includes(station.id) : i.stationId === station.id)) // each station: only items it makes; Packing & Pass: all
                 .filter(i => i.name.toLowerCase().includes(stockSearchQuery.toLowerCase()) || i.category.toLowerCase().includes(stockSearchQuery.toLowerCase()))
                 .map(item => (
-                  <div
-                    key={item.id}
-                    className={`flex items-center justify-between p-3 rounded-xl border transition-all ${
-                      item.inStock
-                        ? 'bg-[#2D1412] border-[#454024]'
-                        : 'bg-rose-950/40 border-rose-800'
-                    }`}
-                  >
-                    <div>
-                      <span className="font-bold text-xs text-[#EDD7A1] block">{item.name}</span>
-                      <span className="text-[10px] text-[#E5A330] font-mono">{item.category} • ${item.price.toFixed(2)}</span>
+                  <div key={item.id} className="flex items-center justify-between gap-3 py-2.5" style={{ borderBottom: `1px solid ${t.panelLine}` }}>
+                    <div className="min-w-0">
+                      <span className="block text-[15px] font-semibold">{item.name}</span>
+                      <span className="block text-xs" style={{ color: t.panelSub }}>{item.category} · ${item.price.toFixed(2)}{item.inStock ? '' : ' · Out of stock'}</span>
                     </div>
-
                     <button
+                      type="button"
                       id={`btn-kds-toggle-stock-${item.id}`}
                       onClick={() => onToggleStock && onToggleStock(item.id)}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-mono font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-sm active:scale-95 ${
-                        item.inStock
-                          ? 'bg-rose-950/80 text-rose-300 border border-rose-800 hover:bg-rose-900'
-                          : 'bg-emerald-600 text-white border border-emerald-500 hover:bg-emerald-500'
-                      }`}
+                      className="h-10 px-3.5 rounded-lg text-[13px] font-bold whitespace-nowrap cursor-pointer shrink-0"
+                      style={item.inStock ? { border: `1px solid ${t.panelLine}`, color: t.panelText } : { background: '#1F8A4C', color: '#FFFFFF' }}
                     >
-                      {item.inStock ? (
-                        <>
-                          <PackageX className="h-3.5 w-3.5 text-rose-400" /> MARK OUT OF STOCK
-                        </>
-                      ) : (
-                        <>
-                          <Check className="h-3.5 w-3.5 text-emerald-200" /> RESTORE IN STOCK
-                        </>
-                      )}
+                      {item.inStock ? 'Mark out of stock' : 'Restore in stock'}
                     </button>
                   </div>
                 ))}
@@ -919,596 +924,6 @@ export const KDSStationView: React.FC<KDSStationViewProps> = ({
           </div>
         </div>
       )}
-
-      {/* 2. All-Day Prep Aggregate Counts (Station Cook's Surface) */}
-      {activeOrders.length > 0 && allDayCounts.length > 0 && (
-        <div className={`border rounded-xl p-4 transition-colors ${
-          kdsTheme === 'dark' 
-            ? 'bg-stone-900 border-stone-800' 
-            : 'bg-stone-50 border-stone-200'
-        }`} id="all-day-counts-panel">
-          <div className="flex justify-between items-center mb-3">
-            <h3 className="text-[10px] font-tech font-black uppercase tracking-widest text-stone-400 flex items-center gap-1.5">
-              <span className="w-2 h-2 bg-emerald-500 rounded-full animate-pulse" />
-              All-Day Cook Batching Totals (Aggregate prep)
-            </h3>
-            <span className="text-[9px] font-mono font-black bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 px-2 py-0.5 rounded uppercase">
-              Live Aggregate
-            </span>
-          </div>
-          
-          <div className="flex flex-wrap gap-2">
-            {allDayCounts.map((item) => (
-              <div 
-                key={item.id} 
-                className={`flex items-center gap-2.5 px-3.5 py-2.5 rounded-lg border font-tech text-xs font-black transition-all shadow-xs ${
-                  kdsTheme === 'dark'
-                    ? 'bg-stone-950 border-stone-800 text-white'
-                    : 'bg-white border-stone-250 text-stone-900'
-                }`}
-              >
-                <span className="text-sm text-brand-orange font-black font-display leading-none">
-                  {item.qty}x
-                </span>
-                <span className="uppercase tracking-wide">
-                  {item.name}
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* 3. Grid of Active Tickets */}
-      {activeOrders.length === 0 ? (
-        <div className={`border border-dashed rounded-xl p-12 text-center flex flex-col items-center justify-center transition-colors ${
-          kdsTheme === 'dark' ? 'bg-stone-900/30 border-stone-800' : 'bg-stone-50 border-stone-200'
-        }`}>
-          <div className="w-10 h-10 rounded-full bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center mb-3 shadow-sm">
-            <Check className="h-5 w-5 text-emerald-400" />
-          </div>
-          <h3 className="text-sm font-tech font-bold text-emerald-400 uppercase tracking-wider">ALL DISPATCHED</h3>
-          <p className="text-xs text-stone-500 mt-1 max-w-xs font-medium">
-            New orders from Square POS will stream here instantly.
-          </p>
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-          <AnimatePresence>
-            {activeOrders.map((order) => {
-              const ticketHeaderColor = getTicketHeaderColor(order.createdAt, kdsTheme === 'dark');
-              const elapsedMins = getDurationMinutes(order.createdAt);
-              
-              // Items this screen draws: all of them, or only its own when the option is Off
-              const visibleItems = showOtherStationItems ? order.items : order.items.filter(i => i.stationId === station.id);
-
-              // Combos inside a mixed order (live system): each combo gets the approved combo
-              // card with its own progress; the other items stay in their station groups.
-              const comboCards: { key: string; name: string; items: OrderItem[] }[] = [];
-              if (!order.comboName) {
-                const byGroup = new Map<string, { key: string; name: string; items: OrderItem[] }>();
-                visibleItems.forEach((it) => {
-                  if (!it.comboGroup || !it.comboName) return;
-                  let g = byGroup.get(it.comboGroup);
-                  if (!g) { g = { key: it.comboGroup, name: it.comboName, items: [] }; byGroup.set(it.comboGroup, g); comboCards.push(g); }
-                  g.items.push(it);
-                });
-              }
-              const stationGroupItems = comboCards.length ? visibleItems.filter((it) => !(it.comboGroup && it.comboName)) : visibleItems;
-
-              // Group order items by stationId
-              const stationGroups: { station: KDSStation; items: OrderItem[] }[] = [];
-              const groupMap = new Map<string, OrderItem[]>();
-
-              stationGroupItems.forEach((item) => {
-                if (!groupMap.has(item.stationId)) {
-                  groupMap.set(item.stationId, []);
-                }
-                groupMap.get(item.stationId)!.push(item);
-              });
-
-              // Maintain ordered station grouping with CURRENT STATION AT THE TOP
-              allStations.forEach((st) => {
-                if (groupMap.has(st.id)) {
-                  stationGroups.push({ station: st, items: groupMap.get(st.id)! });
-                }
-              });
-
-              groupMap.forEach((items, stId) => {
-                if (!stationGroups.some((g) => g.station.id === stId)) {
-                  const fallbackStation: KDSStation = {
-                    id: stId,
-                    name: 'Kitchen Station',
-                    color: 'red',
-                    printerId: '',
-                  };
-                  stationGroups.push({ station: fallbackStation, items });
-                }
-              });
-
-              // SORT current station's category TO THE TOP
-              stationGroups.sort((a, b) => {
-                if (a.station.id === station.id) return -1;
-                if (b.station.id === station.id) return 1;
-                return 0;
-              });
-
-              const hasMyStationItems = isPackingStation || order.items.some(i => i.stationId === station.id);
-              const isFadedEmpty = !hasMyStationItems && config?.fadeEmptyStationOrders !== false;
-              const isCollapsed = Boolean(isFadedEmpty && collapsedEmptyOrders[order.id]);
-              const orderPendingBumps = pendingBumps.filter(pb => pb.orderId === order.id);
-
-
-              // The approved combo card (header + one card of its items), for one combo.
-              const renderComboCard = (comboTitle: string, comboItems: OrderItem[]) => {
-                const comboTotal = comboItems.reduce((n, i) => n + i.quantity, 0);
-                const comboDone = comboItems.reduce((n, i) => n + Math.min(i.completedQuantity, i.quantity), 0);
-                return (
-                        <div className="space-y-2">
-                          {/* PROMINENT COMBO HEADER BAR */}
-                          <div className="p-3 rounded-xl bg-gradient-to-r from-[#E5A330] via-[#d69320] to-[#E5A330] text-[#3F1C1A] border border-[#E5A330] flex justify-between items-center shadow-md">
-                            <div className="flex items-center gap-2">
-                              <Sparkles className="h-5 w-5 shrink-0" />
-                              <div>
-                                <span className="text-[9px] font-mono font-black uppercase tracking-widest text-[#3F1C1A]/80 block leading-tight">
-                                  COMBO MEAL PACKAGE
-                                </span>
-                                <h4 className="text-base font-tech font-black tracking-wide leading-tight">
-                                  1x {comboTitle}
-                                </h4>
-                              </div>
-                            </div>
-                            <span className="text-xs font-mono font-black bg-[#3F1C1A] text-[#EDD7A1] px-2.5 py-1 rounded-lg shadow-xs">
-                              {comboItems.length} ITEMS · {comboDone >= comboTotal ? 'ALL DONE' : `${comboDone}/${comboTotal} DONE`}
-                            </span>
-                          </div>
-
-                          {/* SINGLE CARD CONTAINER FOR ALL COMBO ITEMS (Sorted so current station items are at the top) */}
-                          <div className={`p-3 rounded-xl border space-y-2.5 transition-colors ${
-                            kdsTheme === 'dark' 
-                              ? 'bg-[#1C1716] border-[#E5A330]/50 shadow-md' 
-                              : 'bg-amber-50/60 border-amber-200 shadow-sm'
-                          }`}>
-                            {[...comboItems]
-                              .sort((a, b) => {
-                                if (a.stationId === station.id) return -1;
-                                if (b.stationId === station.id) return 1;
-                                return 0;
-                              })
-                              .map((item) => {
-                              const itemStation = allStations.find(s => s.id === item.stationId);
-                              const stationName = itemStation?.name || 'Kitchen Station';
-                              const bannerProps = getStationBannerProps(item.stationId, stationName, itemStation?.color || '');
-                              const isPrepCompleted = item.completedQuantity === item.quantity;
-                              const isPackedCompleted = item.packedQuantity === item.quantity;
-                              const isRecalled = item.status === 'recalled';
-                              const isMyStationItem = item.stationId === station.id;
-                              const readyToPackQty = item.completedQuantity - item.packedQuantity;
-
-                              return (
-                                <div
-                                  key={item.id}
-                                  className={`p-3 rounded-lg border transition-all ${
-                                    !isMyStationItem && !isPackingStation
-                                      ? 'opacity-75 bg-[#171312] border-stone-800'
-                                      : isPackedCompleted || (isPrepCompleted && !isPackingStation)
-                                      ? kdsTheme === 'dark'
-                                        ? 'bg-emerald-950/20 border-emerald-900/40'
-                                        : 'bg-emerald-50/50 border-emerald-200/60'
-                                      : isRecalled
-                                      ? 'bg-rose-950/30 border-rose-800 animate-pulse'
-                                      : kdsTheme === 'dark'
-                                      ? 'bg-[#2A2220] border-[#3D3330]'
-                                      : 'bg-white border-stone-200'
-                                  }`}
-                                >
-                                  {/* Station indicator tag above item name inside combo card */}
-                                  <div className="flex justify-between items-center mb-1.5">
-                                    <span className={`text-[11px] font-tech font-black uppercase tracking-wider px-2.5 py-0.5 rounded-md border flex items-center gap-1.5 ${bannerProps.badgeClass}`}>
-                                      <span>{stationName}</span>
-                                    </span>
-                                    {isMyStationItem && !isPackingStation ? (
-                                      <span className="text-[9px] font-tech font-black uppercase bg-[#E5A330] text-[#3F1C1A] px-2 py-0.5 rounded shadow-xs">
-                                        ★ THIS STATION
-                                      </span>
-                                    ) : !isPackingStation && (
-                                      <span className="text-[9px] font-tech font-bold uppercase text-stone-500">
-                                        OTHER STATION
-                                      </span>
-                                    )}
-                                  </div>
-
-                                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
-                                    {/* Item Details */}
-                                    <div className="flex-1 min-w-0">
-                                      <div className="flex items-center gap-2">
-                                        <span className="text-base font-tech font-black text-[#E5A330] shrink-0">
-                                          {item.quantity}x
-                                        </span>
-                                        <span className={`text-sm font-tech font-extrabold truncate ${
-                                          kdsTheme === 'dark' ? 'text-stone-100' : 'text-stone-900'
-                                        }`}>
-                                          {item.name}
-                                        </span>
-                                        {isRecalled && (
-                                          <span className="text-[8px] font-tech bg-rose-500/20 border border-rose-500/40 text-rose-400 px-1.5 py-0.2 rounded font-bold shrink-0">
-                                            RECALLED
-                                          </span>
-                                        )}
-                                      </div>
-
-                                      {/* Modifiers — additions first, removals second, allergies last */}
-                                      {item.modifiers && item.modifiers.length > 0 && (
-                                        <div className="mt-1.5 flex flex-wrap gap-1">
-                                          {sortModifiersForDisplay(item.modifiers).map((mod, i) => (
-                                            <span
-                                              key={i}
-                                              className={`text-[10px] font-mono font-black uppercase tracking-wider px-2 py-0.5 rounded border whitespace-normal break-words leading-tight ${modifierBadgeClass(mod, kdsTheme)}`}
-                                            >
-                                              {mod}
-                                            </span>
-                                          ))}
-                                        </div>
-                                      )}
-                                    </div>
-
-                                    {/* Bump Button / Status */}
-                                    <div className="shrink-0 flex items-center justify-end sm:min-w-[150px]">
-                                      {!isPackingStation ? (
-                                        isMyStationItem ? (
-                                          !isPrepCompleted ? (
-                                            <button
-                                              id={`btn-bump-${order.id}-${item.id}`}
-                                              onClick={() => onItemBump(order.id, item.id)}
-                                              className="w-full sm:w-auto px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 border border-emerald-500 text-white font-tech text-xs font-black rounded-lg flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-md active:scale-95 uppercase tracking-wider"
-                                            >
-                                              <Check className="h-4 w-4 stroke-[3]" />
-                                              {item.quantity > 1
-                                                ? `BUMP ONE · ${item.completedQuantity} OF ${item.quantity} DONE`
-                                                : `BUMP`}
-                                            </button>
-                                          ) : (
-                                            <span className="text-[10px] font-tech font-extrabold text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-1 rounded-lg inline-flex items-center gap-1 uppercase tracking-wider">
-                                              <Check className="h-3 w-3" /> PREPARED ({item.completedQuantity}/{item.quantity})
-                                            </span>
-                                          )
-                                        ) : (
-                                          isPrepCompleted ? (
-                                            <span className="text-[10px] font-tech font-bold text-emerald-400/80 bg-emerald-500/5 border border-emerald-500/10 px-2 py-1 rounded-lg inline-flex items-center gap-1 uppercase tracking-wider">
-                                              <Check className="h-3 w-3" /> PREPARED ({item.completedQuantity}/{item.quantity})
-                                            </span>
-                                          ) : (
-                                            <span className="text-[10px] font-tech font-bold text-amber-400 bg-amber-500/10 border border-amber-500/20 px-2 py-1 rounded-lg inline-flex items-center gap-1 animate-pulse uppercase tracking-wider">
-                                              <Clock className="h-3 w-3" /> COOKING ({item.completedQuantity}/{item.quantity})
-                                            </span>
-                                          )
-                                        )
-                                      ) : (
-                                        readyToPackQty > 0 ? (
-                                          <button
-                                            id={`btn-pack-bump-${order.id}-${item.id}`}
-                                            onClick={() => onPackingItemBump?.(order.id, item.id)}
-                                            className="w-full sm:w-auto px-3.5 py-2 bg-indigo-600 hover:bg-indigo-500 border border-indigo-500 text-white font-tech text-xs font-black rounded-lg flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-md active:scale-95 uppercase tracking-wider"
-                                          >
-                                            <Check className="h-4 w-4 stroke-[3]" />
-                                            {item.quantity > 1
-                                              ? `PACK ONE · ${item.packedQuantity} OF ${item.quantity} DONE`
-                                              : `PACK ITEM`}
-                                          </button>
-                                        ) : isPackedCompleted ? (
-                                          <span className="text-[10px] font-tech font-extrabold text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-1 rounded-lg inline-flex items-center gap-1 uppercase tracking-wider">
-                                            <Check className="h-3 w-3" /> PACKED ({item.packedQuantity}/{item.quantity})
-                                          </span>
-                                        ) : (
-                                          <span className="text-[10px] font-tech font-bold text-amber-400 bg-amber-500/10 border border-amber-500/20 px-2 py-1 rounded-lg inline-flex items-center gap-1 animate-pulse uppercase tracking-wider">
-                                            <Clock className="h-3 w-3" /> WAITING PREP ({item.completedQuantity}/{item.quantity})
-                                          </span>
-                                        )
-                                      )}
-                                    </div>
-                                  </div>
-                                </div>
-                              );
-                            })}
-                          </div>
-                        </div>
-                );
-              };
-
-              return (
-                <motion.div
-                  id={`kds-ticket-${order.id}`}
-                  key={order.id}
-                  initial={{ opacity: 0, scale: 0.95 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  exit={{ opacity: 0, scale: 0.9 }}
-                  transition={{ duration: 0.15 }}
-                  className={`border ${getTicketBorderColor(order.createdAt, kdsTheme === 'dark')} rounded-xl overflow-hidden flex flex-col justify-between transition-all ${
-                    isFadedEmpty
-                      ? 'opacity-40 hover:opacity-95 saturate-50 scale-[0.98] border-dashed bg-stone-950/40 shadow-none'
-                      : ''
-                  }`}
-                  style={{ minHeight: isCollapsed ? 'auto' : '320px' }}
-                >
-                  <div>
-                    {/* Ticket Header */}
-                    <div className={`p-3 border-b flex justify-between items-center transition-colors ${ticketHeaderColor}`}>
-                      <div>
-                        <div className="flex items-center gap-1.5">
-                          <h3 className="font-display font-extrabold text-lg tracking-wider text-white bg-stone-950 px-2 py-0.5 rounded-md border border-stone-850">
-                            {orderLabel(order)}
-                          </h3>
-                          <span className={`text-[9px] font-tech font-bold uppercase px-1.5 py-0.5 rounded border ${
-                            kdsTheme === 'dark' ? 'bg-stone-900 border-stone-800 text-stone-400' : 'bg-white border-stone-200 text-stone-500'
-                          }`}>
-                            {order.source}
-                          </span>
-                          {!hasMyStationItems && (
-                            <span className="text-[8px] font-tech font-extrabold uppercase px-1.5 py-0.5 rounded border bg-amber-950/70 border-amber-700 text-amber-300">
-                              0 THIS STATION
-                            </span>
-                          )}
-                        </div>
-                        <p className={`text-xs font-tech font-bold mt-1 uppercase tracking-wide ${kdsTheme === 'dark' ? 'text-stone-200' : 'text-stone-800'}`}>
-                          {order.customerName}
-                        </p>
-                      </div>
-                      <div className="text-right">
-                        <span className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded border ${getTicketStatusBadge(order.createdAt, kdsTheme === 'dark')}`}>
-                          <Clock className="h-3 w-3 inline mr-1 -mt-0.5" /> {elapsedMins}m
-                        </span>
-                        <p className="text-[9px] font-mono text-stone-500 mt-1">{formatTime(order.createdAt)}</p>
-                      </div>
-                    </div>
-
-                    {/* Pending Bump Alert Ribbon if active on this ticket */}
-                    {orderPendingBumps.length > 0 && (
-                      <div className="mx-3 mt-2 p-2 bg-[#E5A330]/20 border border-[#E5A330] rounded-lg flex items-center justify-between text-xs animate-pulse">
-                        <div className="flex items-center gap-1.5 text-[#E5A330] font-tech font-black">
-                          <Timer className="h-4 w-4" />
-                          <span>BUMP PENDING ({orderPendingBumps[0].secondsRemaining}s)</span>
-                        </div>
-                        <button
-                          id={`btn-undo-bump-inline-${order.id}`}
-                          onClick={() => {
-                            onUndoBump?.(orderPendingBumps[0].id);
-                            showToast(`Bump cancelled!`);
-                          }}
-                          className="px-2.5 py-1 bg-[#E5A330] hover:bg-[#d69320] text-[#3F1C1A] text-[10px] font-tech font-black rounded cursor-pointer uppercase"
-                        >
-                          UNDO ({orderPendingBumps[0].secondsRemaining}s)
-                        </button>
-                      </div>
-                    )}
-
-                    {/* Table/Delivery Location */}
-                    <div className={`px-3.5 py-2 border-b flex justify-between items-center text-xs font-mono transition-colors ${
-                      kdsTheme === 'dark' ? 'bg-stone-900/40 border-stone-900 text-stone-300' : 'bg-stone-50 border-stone-100 text-stone-600'
-                    }`}>
-                      <span className="text-stone-500 font-bold text-[9px] tracking-wider font-tech">LOCATION</span>
-                      <span className="text-orange-500 font-display font-bold text-sm tracking-wide">{order.tableNumber || 'Takeaway'}</span>
-                    </div>
-
-                    {/* Empty Station Info Bar with Collapse/Expand Toggle */}
-                    {!hasMyStationItems && (
-                      <div className="p-2.5 bg-stone-900/80 border-b border-stone-800 flex items-center justify-between text-xs">
-                        <span className="text-[10px] font-tech font-bold text-stone-400">
-                          {order.items.length} items routed to other kitchen stations
-                        </span>
-                        <button
-                          onClick={() => toggleOrderCollapse(order.id)}
-                          className="px-2 py-0.5 bg-stone-800 hover:bg-stone-700 text-stone-300 rounded text-[9px] font-tech font-bold cursor-pointer uppercase"
-                        >
-                          {isCollapsed ? 'Show Items' : 'Compact'}
-                        </button>
-                      </div>
-                    )}
-
-                    {/* Ticket Items Grouped by Station / Category or Combo */}
-                    {!isCollapsed && (
-                    <div className="p-3 space-y-4">
-                      {!order.comboName && comboCards.map((g) => <React.Fragment key={g.key}>{renderComboCard(g.name, g.items)}</React.Fragment>)}
-                      {order.comboName ? renderComboCard(order.comboName, visibleItems) : (
-                        /* REGULAR NON-COMBO ORDERS: GROUPED BY STATION / CATEGORY */
-                        stationGroups.map(({ station: groupStation, items: groupItems }) => {
-                          const isCurrentStation = groupStation.id === station.id;
-                          const bannerProps = getStationBannerProps(groupStation.id, groupStation.name, groupStation.color);
-
-                          return (
-                            <div key={groupStation.id} className="space-y-2">
-                              {/* ENHANCED PROMINENT STATION / CATEGORY HEADER OUTSIDE THE CARD */}
-                              <div className="flex justify-between items-center px-0.5">
-                                <div className="flex items-center gap-2">
-                                  <span className={`text-xs sm:text-sm font-tech font-black uppercase tracking-widest px-3 py-1.5 rounded-xl border-2 shadow-sm flex items-center gap-2 ${bannerProps.badgeClass}`}>
-                                    <span>{groupStation.name}</span>
-                                  </span>
-                                  {isCurrentStation && !isPackingStation && (
-                                    <span className="text-[10px] font-tech font-black uppercase bg-[#E5A330] text-[#3F1C1A] px-2.5 py-1 rounded-lg shadow-sm border border-[#E5A330]">
-                                      ★ THIS STATION
-                                    </span>
-                                  )}
-                                </div>
-                                <span className="text-xs font-mono font-extrabold text-stone-300 bg-stone-900/80 px-2.5 py-1 rounded-lg border border-stone-800 shadow-xs">
-                                  {groupItems.length} {groupItems.length === 1 ? 'item' : 'items'}
-                                </span>
-                              </div>
-
-                              {/* ONE SINGLE CARD CONTAINER FOR ALL ITEMS OF THIS CATEGORY / STATION */}
-                              <div className={`p-3 rounded-xl border space-y-2 transition-colors ${
-                                kdsTheme === 'dark' 
-                                  ? 'bg-[#1C1716] border-[#3D3330] shadow-sm' 
-                                  : 'bg-stone-50/80 border-stone-200 shadow-xs'
-                              }`}>
-                                {groupItems.map((item) => {
-                                  const isPrepCompleted = item.completedQuantity === item.quantity;
-                                  const isPackedCompleted = item.packedQuantity === item.quantity;
-                                  const isRecalled = item.status === 'recalled';
-                                  const isMyStationItem = item.stationId === station.id;
-                                  const readyToPackQty = item.completedQuantity - item.packedQuantity;
-
-                                  return (
-                                    <div
-                                      key={item.id}
-                                      className={`p-3 rounded-lg border transition-all ${
-                                        !isMyStationItem && !isPackingStation
-                                          ? 'opacity-75 bg-[#171312] border-stone-800'
-                                          : isPackedCompleted || (isPrepCompleted && !isPackingStation)
-                                          ? kdsTheme === 'dark'
-                                            ? 'bg-emerald-950/20 border-emerald-900/40'
-                                            : 'bg-emerald-50/50 border-emerald-200/60'
-                                          : isRecalled
-                                          ? 'bg-rose-950/30 border-rose-800 animate-pulse'
-                                          : kdsTheme === 'dark'
-                                          ? 'bg-[#2A2220] border-[#3D3330]'
-                                          : 'bg-white border-stone-200'
-                                      }`}
-                                    >
-                                      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
-                                        {/* Item Info: Quantity, Title & Modifiers */}
-                                        <div className="flex-1 min-w-0">
-                                          <div className="flex items-center gap-2">
-                                            <span className="text-base font-tech font-black text-[#E5A330] shrink-0">
-                                              {item.quantity}x
-                                            </span>
-                                            <span className={`text-sm font-tech font-extrabold truncate ${
-                                              kdsTheme === 'dark' ? 'text-stone-100' : 'text-stone-900'
-                                            }`}>
-                                              {item.name}
-                                            </span>
-                                            {isRecalled && (
-                                              <span className="text-[8px] font-tech bg-rose-500/20 border border-rose-500/40 text-rose-400 px-1.5 py-0.2 rounded font-bold shrink-0">
-                                                RECALLED
-                                              </span>
-                                            )}
-                                          </div>
-
-                                          {/* Modifiers — additions first, removals second, allergies last */}
-                                          {item.modifiers && item.modifiers.length > 0 && (
-                                            <div className="mt-1.5 flex flex-wrap gap-1">
-                                              {sortModifiersForDisplay(item.modifiers).map((mod, i) => (
-                                                <span
-                                                  key={i}
-                                                  className={`text-[10px] font-mono font-black uppercase tracking-wider px-2 py-0.5 rounded border whitespace-normal break-words leading-tight ${modifierBadgeClass(mod, kdsTheme)}`}
-                                                >
-                                                  {mod}
-                                                </span>
-                                              ))}
-                                            </div>
-                                          )}
-                                        </div>
-
-                                        {/* Bump Button or Status in front / below */}
-                                        <div className="shrink-0 flex items-center justify-end sm:min-w-[150px]">
-                                          {!isPackingStation ? (
-                                            /* KITCHEN PREP STATIONS */
-                                            isMyStationItem ? (
-                                              !isPrepCompleted ? (
-                                                <button
-                                                  id={`btn-bump-${order.id}-${item.id}`}
-                                                  onClick={() => onItemBump(order.id, item.id)}
-                                                  className="w-full sm:w-auto px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 border border-emerald-500 text-white font-tech text-xs font-black rounded-lg flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-md active:scale-95 uppercase tracking-wider"
-                                                >
-                                                  <Check className="h-4 w-4 stroke-[3]" />
-                                                  {item.quantity > 1
-                                                    ? `BUMP ONE · ${item.completedQuantity} OF ${item.quantity} DONE`
-                                                    : `BUMP`}
-                                                </button>
-                                              ) : (
-                                                <span className="text-[10px] font-tech font-extrabold text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-1 rounded-lg inline-flex items-center gap-1 uppercase tracking-wider">
-                                                  <Check className="h-3 w-3" /> PREPARED ({item.completedQuantity}/{item.quantity})
-                                                </span>
-                                              )
-                                            ) : (
-                                              isPrepCompleted ? (
-                                                <span className="text-[10px] font-tech font-bold text-emerald-400/80 bg-emerald-500/5 border border-emerald-500/10 px-2 py-1 rounded-lg inline-flex items-center gap-1 uppercase tracking-wider">
-                                                  <Check className="h-3 w-3" /> PREPARED ({item.completedQuantity}/{item.quantity})
-                                                </span>
-                                              ) : (
-                                                <span className="text-[10px] font-tech font-bold text-amber-400 bg-amber-500/10 border border-amber-500/20 px-2 py-1 rounded-lg inline-flex items-center gap-1 animate-pulse uppercase tracking-wider">
-                                                  <Clock className="h-3 w-3" /> COOKING ({item.completedQuantity}/{item.quantity})
-                                                </span>
-                                              )
-                                            )
-                                          ) : (
-                                            /* PACKING STATION */
-                                            readyToPackQty > 0 ? (
-                                              <button
-                                                id={`btn-pack-bump-${order.id}-${item.id}`}
-                                                onClick={() => onPackingItemBump?.(order.id, item.id)}
-                                                className="w-full sm:w-auto px-3.5 py-2 bg-indigo-600 hover:bg-indigo-500 border border-indigo-500 text-white font-tech text-xs font-black rounded-lg flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-md active:scale-95 uppercase tracking-wider"
-                                              >
-                                                <Check className="h-4 w-4 stroke-[3]" />
-                                                {item.quantity > 1
-                                                  ? `PACK ONE · ${item.packedQuantity} OF ${item.quantity} DONE`
-                                                  : `PACK ITEM`}
-                                              </button>
-                                            ) : isPackedCompleted ? (
-                                              <span className="text-[10px] font-tech font-extrabold text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-1 rounded-lg inline-flex items-center gap-1 uppercase tracking-wider">
-                                                <Check className="h-3 w-3" /> PACKED ({item.packedQuantity}/{item.quantity})
-                                              </span>
-                                            ) : (
-                                              <span className="text-[10px] font-tech font-bold text-amber-400 bg-amber-500/10 border border-amber-500/20 px-2 py-1 rounded-lg inline-flex items-center gap-1 animate-pulse uppercase tracking-wider">
-                                                <Clock className="h-3 w-3" /> WAITING PREP ({item.completedQuantity}/{item.quantity})
-                                              </span>
-                                            )
-                                          )}
-                                        </div>
-                                      </div>
-                                    </div>
-                                  );
-                                })}
-                              </div>
-                            </div>
-                          );
-                        })
-                      )}
-                    </div>
-                    )}
-
-                    {/* Customer order notes */}
-                    {order.notes && (
-                      <div className={`mx-3.5 mb-3.5 p-2 border rounded-lg text-[10px] italic font-mono flex items-start gap-1 transition-colors ${
-                        kdsTheme === 'dark' ? 'bg-amber-950/20 border-amber-900/40 text-amber-400' : 'bg-amber-50 border-amber-200 text-amber-800'
-                      }`}>
-                        <AlertTriangle className="h-3.5 w-3.5 text-amber-500 shrink-0 mt-0.5" />
-                        <span>* {order.notes}</span>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Ticket Footer action */}
-                  <div className={`p-3 border-t rounded-b-xl flex justify-between items-center transition-colors ${
-                    kdsTheme === 'dark' ? 'bg-stone-900 border-stone-850/60' : 'bg-stone-50 border-stone-100'
-                  }`}>
-                    <span className="text-[9px] font-mono text-stone-500 font-bold uppercase">
-                      SQL INGESTED
-                    </span>
-
-                    {/* Packing Station Status / Auto-Receipt Indicator */}
-                    {isPackingStation ? (
-                      <span className="text-[10px] font-tech font-extrabold text-indigo-400 bg-indigo-500/10 border border-indigo-500/20 px-2.5 py-1 rounded-full uppercase tracking-wider flex items-center gap-1">
-                        {isStationLabelPrintingEnabled && <Printer className="h-3 w-3" />}
-                        {isStationLabelPrintingEnabled
-                          ? `AUTO-RECEIPT ON FULL BUMP (${order.items.reduce((acc, i) => acc + i.packedQuantity, 0)}/${order.items.reduce((acc, i) => acc + i.quantity, 0)})`
-                          : `PACKING QUEUE (${order.items.reduce((acc, i) => acc + i.packedQuantity, 0)}/${order.items.reduce((acc, i) => acc + i.quantity, 0)})`}
-                      </span>
-                    ) : (
-                      <span className="text-[10px] font-tech font-bold">
-                        {order.items.every(i => i.completedQuantity === i.quantity) ? (
-                          <span className="text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-0.5 rounded-full uppercase tracking-wider text-[9px]">● ALL PREPARED</span>
-                        ) : (
-                          <span className="text-amber-400 bg-amber-500/10 border border-amber-500/20 px-2.5 py-0.5 rounded-full uppercase tracking-wider text-[9px] animate-pulse">● COOKING</span>
-                        )}
-                      </span>
-                    )}
-                  </div>
-                </motion.div>
-              );
-            })}
-          </AnimatePresence>
-        </div>
-      )}
     </div>
   );
 };
-

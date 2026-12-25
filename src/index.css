@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Oswald:wght@500;600;700&family=JetBrains+Mono:wght@400;500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Oswald:wght@500;600;700&family=JetBrains+Mono:wght@400;500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700;800&display=swap');
 @import "tailwindcss";
 
 @theme {
@@ -6,6 +6,7 @@
   --font-display: "Oswald", sans-serif;
   --font-tech: "Space Grotesk", sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --font-ui: "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif; /* Square-style redesign */
   
   /* Sufra Lebanese & Afghan Kitchen Brand Palette */
   --color-sufra-olive: #454024;
@@ -47,3 +48,76 @@ body {
 
 
 
+
+/* ===================================================================
+   Square-style console (redesign). One set of colours for every console
+   screen, switched by the Light / Dark button in the left menu.
+   The older screens keep their markup; their warm colours map onto these.
+   =================================================================== */
+.console {
+  --c-bg: #F5F5F5; --c-side: #FFFFFF; --c-surface: #FFFFFF; --c-text: #111111; --c-sub: #5C5C5C;
+  --c-line: #E3E3E3; --c-chip: #EFEFEF; --c-on: #E6E6E6; --c-primary: #111111; --c-on-primary: #FFFFFF;
+  --c-ok: #1F7A45; --c-ok-bg: #E3F4EA; --c-bad: #B3141B; --c-bad-bg: #FBE4E5; --c-warn: #7A5300; --c-warn-bg: #FBEFCF;
+  font-family: var(--font-ui);
+  color: var(--c-text);
+  background: var(--c-bg);
+}
+.console[data-theme='dark'] {
+  --c-bg: #0A0A0A; --c-side: #141414; --c-surface: #1C1C1C; --c-text: #F2F2F2; --c-sub: #A3A3A3;
+  --c-line: #2E2E2E; --c-chip: #2A2A2A; --c-on: #262626; --c-primary: #FFFFFF; --c-on-primary: #111111;
+  --c-ok: #5BD08A; --c-ok-bg: rgba(91,208,138,.14); --c-bad: #FF6B6B; --c-bad-bg: rgba(255,107,107,.14); --c-warn: #F2CB61; --c-warn-bg: rgba(242,203,97,.14);
+  color-scheme: dark;
+}
+.console :is(.font-tech, .font-display, .font-mono, .font-sans) { font-family: var(--font-ui); }
+
+/* Panels and surfaces */
+.console .console-panel { background: transparent; }
+.console :is(.bg-white, .bg-\[\#FFFDF8\], .bg-\[\#FFFCF5\]) { background-color: var(--c-surface); }
+.console :is(.bg-stone-50, .bg-stone-50\/50, .bg-stone-50\/60, .bg-stone-50\/80, .bg-stone-100, .bg-\[\#F8F3EA\], .bg-\[\#F2E8D5\], .bg-\[\#EDD7A1\]\/30, .bg-\[\#EDD7A1\]\/20, .bg-brand-orange\/10, .bg-brand-orange\/20, .bg-\[\#E5A330\]\/20, .bg-amber-50\/50) { background-color: var(--c-chip); }
+.console :is(.bg-stone-200, .bg-stone-300) { background-color: var(--c-line); }
+
+/* Lines */
+.console :is(.border-stone-100, .border-stone-150, .border-stone-200, .border-stone-200\/80, .border-stone-250, .border-stone-300, .border-\[\#EDD7A1\], .border-\[\#454024\], .border-brand-orange\/20, .border-\[\#E5A330\]\/40, .divide-stone-100, .divide-stone-200) { border-color: var(--c-line); }
+.console :is(.border-brand-orange, .border-\[\#E5A330\], .border-\[\#3F1C1A\]) { border-color: var(--c-text); }
+
+/* Text */
+.console :is(.text-stone-950, .text-stone-900, .text-stone-850, .text-stone-800, .text-stone-750, .text-stone-700, .text-\[\#3F1C1A\], .text-\[\#2D1412\], .text-\[\#454024\], .text-\[\#111\]) { color: var(--c-text); }
+.console :is(.text-stone-600, .text-stone-500, .text-stone-400, .text-\[\#3F1C1A\]\/70, .text-\[\#3F1C1A\]\/60) { color: var(--c-sub); }
+.console :is(.text-brand-orange, .text-\[\#E5A330\], .text-orange-500, .text-orange-600, .text-indigo-600) { color: var(--c-text); }
+
+/* Primary buttons and dark blocks: black in Light, white in Dark */
+.console :is(.bg-\[\#3F1C1A\], .bg-stone-900, .bg-stone-950, .bg-black, .bg-brand-orange, .bg-\[\#E5A330\], .bg-brand-navy) { background-color: var(--c-primary); color: var(--c-on-primary); }
+.console :is(.bg-\[\#3F1C1A\], .bg-stone-900, .bg-stone-950, .bg-black, .bg-brand-orange, .bg-\[\#E5A330\], .bg-brand-navy) :is(.text-white, .text-\[\#EDD7A1\], .text-\[\#E5A330\], .text-brand-orange, .text-stone-400, .text-stone-300) { color: var(--c-on-primary); }
+.console :is(.bg-\[\#3F1C1A\], .bg-stone-900, .bg-stone-950, .bg-black, .bg-brand-orange, .bg-\[\#E5A330\]):is(.text-white, .text-\[\#EDD7A1\], .text-\[\#3F1C1A\]) { color: var(--c-on-primary); }
+.console :is(.hover\:bg-\[\#2D1412\], .hover\:bg-stone-800, .hover\:bg-orange-600, .hover\:bg-\[\#d69320\], .hover\:bg-\[\#454024\]):hover { background-color: var(--c-primary); opacity: .88; }
+
+/* Hover rows */
+.console :is(.hover\:bg-stone-50, .hover\:bg-stone-100, .hover\:bg-stone-200, .hover\:bg-\[\#EDD7A1\]\/20, .hover\:bg-\[\#EDD7A1\]\/30, .hover\:bg-stone-50\/50, .hover\:bg-amber-50):hover { background-color: var(--c-on); }
+.console :is(.hover\:text-stone-900, .hover\:text-stone-700, .hover\:text-\[\#3F1C1A\]):hover { color: var(--c-text); }
+
+/* Status colours */
+.console :is(.bg-emerald-50, .bg-emerald-100, .bg-emerald-500\/10) { background-color: var(--c-ok-bg); }
+.console :is(.text-emerald-600, .text-emerald-700, .text-emerald-800, .text-emerald-900) { color: var(--c-ok); }
+.console :is(.border-emerald-200, .border-emerald-250, .border-emerald-300) { border-color: color-mix(in srgb, var(--c-ok) 35%, transparent); }
+.console :is(.bg-rose-50, .bg-red-50, .bg-rose-100) { background-color: var(--c-bad-bg); }
+.console :is(.text-rose-600, .text-rose-700, .text-rose-800, .text-red-600, .text-red-700) { color: var(--c-bad); }
+.console :is(.border-rose-200, .border-rose-300, .border-red-200) { border-color: color-mix(in srgb, var(--c-bad) 35%, transparent); }
+.console :is(.bg-amber-50, .bg-amber-100, .bg-yellow-50) { background-color: var(--c-warn-bg); }
+.console :is(.text-amber-600, .text-amber-700, .text-amber-800, .text-amber-900) { color: var(--c-warn); }
+.console :is(.border-amber-200, .border-amber-300, .border-amber-200\/80) { border-color: color-mix(in srgb, var(--c-warn) 35%, transparent); }
+
+/* Form fields */
+.console :is(input:not([type='checkbox']):not([type='radio']):not([type='range']), select, textarea) {
+  background-color: var(--c-surface); color: var(--c-text); border-color: var(--c-line);
+}
+.console :is(input, select, textarea):focus { outline: 2px solid var(--c-text); outline-offset: 1px; }
+.console ::placeholder { color: var(--c-sub); opacity: .8; }
+.console :is(.accent-stone-900, input[type='checkbox']) { accent-color: var(--c-primary); }
+
+/* Rounded, roomier cards like Square */
+.console :is(.rounded-xl, .rounded-2xl) { border-radius: 12px; }
+.console .shadow-sm, .console .shadow-xs, .console .shadow-md { box-shadow: none; }
+
+/* Scrollbars */
+.console ::-webkit-scrollbar-track { background: transparent; }
+.console ::-webkit-scrollbar-thumb { background: var(--c-line); }
