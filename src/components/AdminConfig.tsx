@@ -450,55 +450,7 @@ export const AdminConfig: React.FC<AdminConfigProps> = ({
         </div>
       )}
 
-      {/* Item routing (live system only): paste the section lists */}
-      {itemRouting && (
-        <div hidden={!inSection('items')} className="bg-white border border-stone-200 rounded-xl p-5 space-y-3 shadow-sm" id="item-routing-card">
-          <h3 className="text-sm font-display font-bold text-stone-850 uppercase tracking-wide">Item Routing</h3>
-          <p className="text-xs text-stone-600">
-            Paste section lists: a line like <span className="font-mono">Cafe Section :</span> then one item per line. Each pasted section replaces only that
-            section's items, so lists can be added one at a time. An item listed under two sections is made by both. Items on no list follow Category Routing.
-          </p>
-          <textarea
-            id="input-item-routing"
-            rows={8}
-            value={irText}
-            onChange={(e) => { setIrText(e.target.value); setIrPreview(null); setIrMessage(null); }}
-            placeholder={'Cafe Section :\nLatte\nCappuccino\n\nBBQ Shish :\nKafta'}
-            className="w-full bg-white border border-stone-200 text-xs rounded-lg p-2.5 font-mono text-stone-800 focus:outline-hidden"
-          />
-          <div className="flex flex-wrap items-center gap-2">
-            <button id="btn-item-routing-preview" type="button" disabled={irBusy || !irText.trim()}
-              onClick={async () => { setIrBusy(true); setIrMessage(null); try { setIrPreview(await itemRouting.onPreview(irText)); } catch (e) { setIrMessage(e instanceof Error ? e.message : 'Preview failed.'); } finally { setIrBusy(false); } }}
-              className="px-3 py-2 rounded-lg border border-stone-300 text-xs font-tech font-bold uppercase tracking-wider text-stone-700 cursor-pointer disabled:opacity-40">
-              Preview
-            </button>
-            <button id="btn-item-routing-apply" type="button" disabled={irBusy || !irPreview}
-              onClick={async () => { setIrBusy(true); try { setIrMessage(await itemRouting.onApply(irText, irCreate)); setIrPreview(null); } catch (e) { setIrMessage(e instanceof Error ? e.message : 'Not saved.'); } finally { setIrBusy(false); } }}
-              className="px-3 py-2 rounded-lg bg-[#3F1C1A] text-[#EDD7A1] text-xs font-tech font-bold uppercase tracking-wider cursor-pointer disabled:opacity-40">
-              Apply
-            </button>
-            {irPreview && irPreview.some(p => !p.stationId) && (
-              <label className="flex items-center gap-1.5 text-[11px] text-stone-600">
-                <input id="chk-item-routing-create" type="checkbox" checked={irCreate} onChange={(e) => setIrCreate(e.target.checked)} />
-                Create stations for sections that don't exist yet
-              </label>
-            )}
-          </div>
-          {irPreview && (
-            <div className="space-y-2" id="item-routing-preview">
-              {irPreview.map((p, idx) => (
-                <div key={idx} className="text-[11px] bg-stone-50 border border-stone-200 rounded-lg p-2.5">
-                  <p className="font-bold text-stone-800">
-                    {p.name}: {p.stationId ? `${p.matched.length} items → ${p.stationName}` : (irCreate ? `${p.matched.length} items → new station "${p.name}"` : 'no station with this name')}
-                  </p>
-                  {p.unknownItems.length > 0 && <p className="text-rose-700 mt-0.5">Not found in the menu: {p.unknownItems.join(', ')}</p>}
-                </div>
-              ))}
-            </div>
-          )}
-          {irMessage && <p className="text-xs font-mono text-stone-700" id="item-routing-message">{irMessage}</p>}
-        </div>
-      )}
+      {/* Item routing: the old pasted section lists were replaced by the station tick list (Item routing section). */}
 
       <div className="space-y-6">
         {/* Left Card: KDS Stations & Printing Assignment */}
@@ -648,7 +600,7 @@ export const AdminConfig: React.FC<AdminConfigProps> = ({
                           ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
                           : 'bg-stone-100 text-stone-600 border-stone-300'
                       }`}>
-                        {st.labelPrintingEnabled ? 'ON' : 'OFF'}
+                        {st.labelPrintingEnabled ? 'On' : 'Off'}
                       </span>
                     </div>
                     <p className="text-[10px] text-stone-500 font-mono mt-0.5">
@@ -675,7 +627,7 @@ export const AdminConfig: React.FC<AdminConfigProps> = ({
                         undoGracePeriodSeconds: undoGracePeriod,
                         fadeEmptyStationOrders,
                       });
-                      setSuccessMessage(`${st.name}: Label printing set to ${updatedEnabled ? 'ON' : 'OFF'}`);
+                      setSuccessMessage(`${st.name}: Label printing set to ${updatedEnabled ? 'on' : 'off'}`);
                       setTimeout(() => setSuccessMessage(null), 2500);
                     }}
                     className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-hidden ${
@@ -707,7 +659,7 @@ export const AdminConfig: React.FC<AdminConfigProps> = ({
                               ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
                               : 'bg-stone-100 text-stone-600 border-stone-300'
                           }`}>
-                            {showOthers ? 'ON' : 'OFF'}
+                            {showOthers ? 'On' : 'Off'}
                           </span>
                         </div>
                         <p className="text-[10px] text-stone-500 font-mono mt-0.5">
@@ -732,7 +684,7 @@ export const AdminConfig: React.FC<AdminConfigProps> = ({
                             undoGracePeriodSeconds: undoGracePeriod,
                             fadeEmptyStationOrders,
                           });
-                          setSuccessMessage(`${st.name}: Show other stations' items set to ${updatedShow ? 'ON' : 'OFF'}`);
+                          setSuccessMessage(`${st.name}: Show other stations' items set to ${updatedShow ? 'on' : 'off'}`);
                           setTimeout(() => setSuccessMessage(null), 2500);
                         }}
                         className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-hidden ${
@@ -766,7 +718,7 @@ export const AdminConfig: React.FC<AdminConfigProps> = ({
                               ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
                               : 'bg-stone-100 text-stone-600 border-stone-300'
                           }`}>
-                            {independent ? 'ON' : 'OFF'}
+                            {independent ? 'On' : 'Off'}
                           </span>
                         </div>
                         <p className="text-[10px] text-stone-500 font-mono mt-0.5">
@@ -791,7 +743,7 @@ export const AdminConfig: React.FC<AdminConfigProps> = ({
                             undoGracePeriodSeconds: undoGracePeriod,
                             fadeEmptyStationOrders,
                           });
-                          setSuccessMessage(`${st.name}: Independent bumping set to ${updated ? 'ON' : 'OFF'}`);
+                          setSuccessMessage(`${st.name}: Independent bumping set to ${updated ? 'on' : 'off'}`);
                           setTimeout(() => setSuccessMessage(null), 2500);
                         }}
                         className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-hidden ${
@@ -1154,7 +1106,7 @@ export const AdminConfig: React.FC<AdminConfigProps> = ({
                         : 'bg-stone-200 border-stone-300 text-stone-600'
                     }`}
                   >
-                    {fadeEmptyStationOrders ? 'ENABLED' : 'DISABLED'}
+                    {fadeEmptyStationOrders ? 'On' : 'Off'}
                   </button>
                 </div>
               </div>

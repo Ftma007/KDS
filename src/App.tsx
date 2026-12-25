@@ -1592,16 +1592,17 @@ export default function App() {
     return (
       <div className="console min-h-screen" data-theme="light" style={{ background: '#000000' }} id="station-app">
         {!isScreenPaired ? (
-          <div className="min-h-screen flex items-center justify-center p-6">
-            <div className="bg-white rounded-2xl shadow-xl p-6 w-full max-w-sm space-y-3 text-center">
-              <h2 className="text-lg font-display font-extrabold uppercase tracking-wider text-[#3F1C1A]">Set up this screen</h2>
-              <p className="text-xs text-stone-500">This screen isn't paired to a station yet. An Admin needs to log in once to choose it.</p>
+          <div className="min-h-screen flex items-center justify-center p-6" style={{ background: '#000000' }}>
+            <div className="w-full max-w-md text-center" style={{ color: '#FFFFFF' }}>
+              <h2 className="text-[33px] font-extrabold leading-tight">Set up this screen</h2>
+              <p className="text-[17px] mt-3 leading-relaxed" style={{ color: '#BDBDBD' }}>This screen isn't paired to a station yet. An Admin needs to log in once to choose it.</p>
               <button
                 id="btn-station-app-setup"
                 onClick={openScreenSetup}
-                className="w-full px-4 py-2.5 rounded-lg bg-[#3F1C1A] text-[#EDD7A1] text-xs font-tech font-bold uppercase tracking-wider cursor-pointer"
+                className="mt-6 h-[52px] px-7 rounded-[10px] text-[17px] font-bold cursor-pointer"
+                style={{ background: '#FFFFFF', color: '#111111' }}
               >
-                Admin Login
+                Admin login
               </button>
             </div>
           </div>
@@ -1664,12 +1665,12 @@ export default function App() {
             config={config}
           />
         ) : (
-          <div className="min-h-screen flex items-center justify-center p-6">
-            <div className="bg-white rounded-2xl shadow-xl p-6 w-full max-w-sm space-y-3 text-center">
-              <h2 className="text-lg font-display font-extrabold uppercase tracking-wider text-[#3F1C1A]">Station not found</h2>
-              <p className="text-xs text-stone-500">The station this screen was paired to no longer exists. An Admin needs to choose another one.</p>
-              <button onClick={openScreenSetup} className="w-full px-4 py-2.5 rounded-lg bg-[#3F1C1A] text-[#EDD7A1] text-xs font-tech font-bold uppercase tracking-wider cursor-pointer">
-                Admin Login
+          <div className="min-h-screen flex items-center justify-center p-6" style={{ background: '#000000' }}>
+            <div className="w-full max-w-md text-center" style={{ color: '#FFFFFF' }}>
+              <h2 className="text-[33px] font-extrabold leading-tight">Station not found</h2>
+              <p className="text-[17px] mt-3 leading-relaxed" style={{ color: '#BDBDBD' }}>The station this screen was paired to no longer exists. An Admin needs to choose another one.</p>
+              <button onClick={openScreenSetup} className="mt-6 h-[52px] px-7 rounded-[10px] text-[17px] font-bold cursor-pointer" style={{ background: '#FFFFFF', color: '#111111' }}>
+                Admin login
               </button>
             </div>
           </div>
@@ -1779,7 +1780,6 @@ export default function App() {
     { key: 'kds', id: 'btn-single-kds', label: 'Kitchen screens' },
     { key: 'dashboard', id: 'btn-tab-dashboard', label: 'Operations dashboard' },
     { key: 'expeditor', id: 'btn-single-expeditor', label: 'Expeditor' },
-    { key: 'pos', id: 'btn-single-pos', label: 'Order entry' },
     { key: 'printers', id: 'btn-single-printers', label: 'Printers' },
     { key: 'stock', id: 'btn-single-stock', label: 'Menu & stock' },
     { key: 'admin', id: 'btn-single-admin', label: 'Server Admin' },
@@ -1891,82 +1891,55 @@ export default function App() {
         
         {/* --- PERSPECTIVE A: SPLIT SCREEN (EXCELLENT FOR INSTANT DEMOING) --- */}
         {activeWorkspaceTab === 'split' && (
-          <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
-            
-            {/* Left Column (5 Cols): Square POS Terminal */}
-            <div className="xl:col-span-5 space-y-6">
-              <div className="bg-white border border-stone-200 rounded-xl p-5 shadow-sm">
-                <div className="flex items-center gap-2 mb-4 border-b border-stone-100 pb-3">
-                  <Play className="h-4 w-4 text-brand-orange" />
-                  <span className="text-xs font-mono font-bold text-stone-750 tracking-widest">POS REGISTER</span>
-                </div>
-                {BACKEND_CONFIGURED ? (
-                <div className="bg-stone-50 border border-stone-200 rounded-xl p-6 text-center space-y-1" id="live-orders-from-square">
-                  <p className="text-xs font-tech font-bold uppercase tracking-wider text-stone-700">Orders come in from Square</p>
-                  <p className="text-[11px] text-stone-500">The order entry simulator is part of the demo only.</p>
-                </div>
-                ) : (
-                <POSSimulator
-                  menuItems={menuItems}
-                  onOrderSubmit={handleOrderSubmit}
-                  isOffline={isOffline}
-                />
-                )}
-              </div>
-
-              {/* Virtual Printer Tapes Mini-Feed */}
-              <div className="bg-white border border-stone-200 rounded-xl p-5 shadow-sm">
-                <div className="flex justify-between items-center mb-3 border-b border-stone-100 pb-2">
-                  <span className="text-xs font-mono font-bold text-stone-750 uppercase tracking-widest">PRINTER SPOOLER</span>
-                  <span className="text-[9px] font-mono bg-stone-100 text-stone-600 px-2 py-0.5 rounded font-bold uppercase">{printJobs.length} slips</span>
-                </div>
-                <div className="h-44 overflow-y-auto space-y-2 font-mono text-[10px] pr-1">
-                  {printJobs.length === 0 ? (
-                    <div className="text-stone-400 text-center py-10 flex flex-col items-center gap-1">
-                      <span>No print jobs.</span>
-                      <span className="text-[9px] text-stone-400">Items or bump events route tickets here.</span>
-                    </div>
+          <div className="space-y-4" id="side-by-side-simulator">
+            <div>
+              <h1 className="text-[26px] font-extrabold leading-tight">Side-by-side simulator</h1>
+              <p className="text-sm mt-1" style={{ color: 'var(--c-sub)' }}>Register, print queue and a station screen together, for testing. Demo only.</p>
+            </div>
+            <div className="grid grid-cols-1 xl:grid-cols-[minmax(240px,0.42fr)_minmax(0,1fr)] gap-3 items-start">
+              <div className="space-y-3">
+                <div className="rounded-xl border p-4" style={{ background: 'var(--c-surface)', borderColor: 'var(--c-line)' }}>
+                  <h2 className="text-base font-bold mb-1">Register</h2>
+                  {BACKEND_CONFIGURED ? (
+                    <p className="text-[15px]" style={{ color: 'var(--c-sub)' }} id="live-orders-from-square">Orders come in from Square on live venues. The register is part of the demo only.</p>
                   ) : (
-                    printJobs.slice().reverse().map(job => (
-                      <div key={job.id} className="p-2.5 bg-stone-50 border border-stone-100 rounded-md flex justify-between items-center">
-                        <span className="text-stone-700 font-medium font-tech">{job.title}</span>
-                        <span className={`px-1.5 py-0.5 rounded text-[8px] font-bold ${job.status === 'printed' ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'}`}>
-                          {job.status.toUpperCase()}
-                        </span>
-                      </div>
-                    ))
+                    <POSSimulator menuItems={menuItems} onOrderSubmit={handleOrderSubmit} isOffline={isOffline} compact />
+                  )}
+                </div>
+                <div className="rounded-xl border p-4" style={{ background: 'var(--c-surface)', borderColor: 'var(--c-line)' }}>
+                  <h2 className="text-base font-bold mb-1">Print queue</h2>
+                  {printJobs.length === 0 ? (
+                    <p className="text-[15px]" style={{ color: 'var(--c-sub)' }}>0 slips. Bumps and completed orders print here.</p>
+                  ) : (
+                    <div className="max-h-44 overflow-y-auto">
+                      {printJobs.slice().reverse().map(job => (
+                        <div key={job.id} className="flex justify-between items-center gap-2 py-1.5 border-b text-sm" style={{ borderColor: 'var(--c-line)' }}>
+                          <span className="font-semibold">{job.title}</span>
+                          <span className="text-[11px] font-bold px-2 py-[2px] rounded-full" style={job.status === 'printed' ? { background: 'var(--c-ok-bg)', color: 'var(--c-ok)' } : { background: 'var(--c-bad-bg)', color: 'var(--c-bad)' }}>
+                            {job.status === 'printed' ? 'Printed' : job.status === 'failed' ? 'Failed' : 'Waiting'}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
                   )}
                 </div>
               </div>
-            </div>
 
-            {/* Right Column (7 Cols): Multi-KDS Station Screen Swapper */}
-            <div className="xl:col-span-7 space-y-4">
-              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between border-b border-stone-200 pb-3 gap-3">
-                <span className="text-xs font-mono font-bold text-stone-750 uppercase tracking-widest">KDS STATIONS</span>
-                
-                {/* Selector for active kitchen screen */}
-                <div className="flex flex-wrap gap-1">
+              <div className="space-y-2 min-w-0">
+                <div className="flex flex-wrap gap-1.5">
                   {config.stations.map((st) => (
                     <button
                       id={`btn-station-tab-${st.id}`}
                       key={st.id}
                       onClick={() => setActiveStationId(st.id)}
-                      className={`px-3 py-1.5 text-[10px] font-tech font-bold rounded-lg border transition-all cursor-pointer uppercase ${
-                        activeStationId === st.id
-                          ? 'bg-stone-900 border-stone-900 text-white shadow-sm'
-                          : 'bg-white border-stone-250 text-stone-600 hover:bg-stone-50 hover:text-stone-900'
-                      }`}
+                      className="h-8 px-3 rounded-full text-[13px] font-semibold cursor-pointer"
+                      style={activeStationId === st.id ? { background: 'var(--c-primary)', color: 'var(--c-on-primary)' } : { background: 'var(--c-chip)', color: 'var(--c-text)' }}
                     >
                       {st.name.replace(' Station', '')}
                     </button>
                   ))}
                 </div>
-              </div>
-
-              {/* Render the selected screen kiosk */}
-              {config.stations.find(s => s.id === activeStationId) && (
-                <div className="bg-white border border-stone-200 rounded-xl p-5 shadow-sm">
+                {config.stations.find(s => s.id === activeStationId) && (
                   <KDSStationView
                     station={config.stations.find(s => s.id === activeStationId)!}
                     orders={orders}
@@ -1986,8 +1959,8 @@ export default function App() {
                     config={config}
                     statusLine={kdsStatusLine}
                   />
-                </div>
-              )}
+                )}
+              </div>
             </div>
           </div>
         )}
@@ -2011,9 +1984,11 @@ export default function App() {
               )}
 
               {singleViewTab === 'pos' && (BACKEND_CONFIGURED ? (
-                <div className="bg-stone-50 border border-stone-200 rounded-xl p-6 text-center space-y-1" id="live-orders-from-square">
-                  <p className="text-xs font-tech font-bold uppercase tracking-wider text-stone-700">Orders come in from Square</p>
-                  <p className="text-[11px] text-stone-500">The order entry simulator is part of the demo only.</p>
+                <div className="space-y-3">
+                  <h1 className="text-[26px] font-extrabold leading-tight">Order entry</h1>
+                  <div className="rounded-xl border px-4 py-3.5 text-[15px]" style={{ background: 'var(--c-surface)', borderColor: 'var(--c-line)' }} id="live-orders-from-square">
+                    <strong>Live venues: orders come in from Square.</strong> The register only appears in the demo, for trying the screens without Square.
+                  </div>
                 </div>
               ) : (
                 <POSSimulator

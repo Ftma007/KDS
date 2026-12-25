@@ -1,12 +1,14 @@
 import React from 'react';
 import { MenuItem, Order } from '../types';
-import { ShoppingCart, User, Plus, Trash2, Tag, AlertTriangle, SlidersHorizontal, Check, X, Sparkles } from 'lucide-react';
+import { Plus, Trash2, SlidersHorizontal, Check, X, AlertCircle } from 'lucide-react';
 import { createRandomId } from '../utils';
 
 interface POSSimulatorProps {
   menuItems: MenuItem[];
   onOrderSubmit: (order: Order) => void;
   isOffline: boolean;
+  /** Inside the side-by-side simulator: no page title or banner. */
+  compact?: boolean;
 }
 
 export interface CartLine {
@@ -19,7 +21,7 @@ export interface CartLine {
   modifiers: string[];
 }
 
-export const POSSimulator: React.FC<POSSimulatorProps> = ({ menuItems, onOrderSubmit, isOffline }) => {
+export const POSSimulator: React.FC<POSSimulatorProps> = ({ menuItems, onOrderSubmit, isOffline, compact = false }) => {
   const [customerName, setCustomerName] = React.useState('');
   const [tableNumber, setTableNumber] = React.useState('Table 3');
   const [notes, setNotes] = React.useState('');
@@ -275,7 +277,7 @@ export const POSSimulator: React.FC<POSSimulatorProps> = ({ menuItems, onOrderSu
     onOrderSubmit(newOrder);
 
     // Reset Form
-    setSuccessMessage(`Order ${sqOrderId} successfully sent to Sufra KDS!`);
+    setSuccessMessage(`Order ${sqOrderId} sent to the kitchen.`);
     setCart([]);
     setCustomerName('');
     setNotes('');
@@ -286,342 +288,177 @@ export const POSSimulator: React.FC<POSSimulatorProps> = ({ menuItems, onOrderSu
     }, 4000);
   };
 
-  return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-      {/* Left Column: POS Menu Grid */}
-      <div className="lg:col-span-7 bg-white p-2">
-        <div className="flex justify-between items-center mb-4">
-          <h3 className="text-sm font-tech font-bold text-stone-900 flex items-center gap-2 uppercase tracking-wider">
-            <Tag className="h-4 w-4 text-brand-orange" />
-            POS Menu (Click item to add or customize)
-          </h3>
-          <span className="text-[10px] font-mono text-stone-400 font-bold bg-stone-100 px-2 py-0.5 rounded">AUD ($)</span>
-        </div>
+  // Redesign (page 6): category chips, item cards, and the current order on the right.
+  const categories = Array.from(new Set<string>(menuItems.map(i => i.category)));
+  const [category, setCategory] = React.useState<string>('');
+  const activeCategory = categories.includes(category) ? category : categories[0] || '';
+  const card = { background: 'var(--c-surface)', borderColor: 'var(--c-line)' } as React.CSSProperties;
+  const chip = (on: boolean) => (on ? { background: 'var(--c-primary)', color: 'var(--c-on-primary)' } : { background: 'var(--c-chip)', color: 'var(--c-text)' });
+  const presets: { id: string; label: string; type: Parameters<typeof loadQuickCombo>[0] }[] = [
+    { id: 'btn-combo-royal', label: 'Multi-Station Royal Combo', type: 'sufra_multi_royal' },
+    { id: 'btn-combo-3caps', label: '3x Cappuccino + Modifiers Test', type: 'pancakes_coffee' },
+    { id: 'btn-combo-afghan', label: 'Afghan Feast', type: 'afghan_feast' },
+    { id: 'btn-combo-lebanese', label: 'Lebanese Grill', type: 'lebanese_grill' },
+    { id: 'btn-combo-mezze', label: 'Mezze & Dumplings', type: 'mezze_dumplings' },
+  ];
 
-        {/* Quick presets including the requested Multi-Station Combo */}
-        <div className="mb-5 bg-stone-50 p-3 rounded-xl border border-stone-150">
-          <div className="flex justify-between items-center mb-2">
-            <p className="text-[9px] font-mono text-stone-500 uppercase tracking-widest font-bold flex items-center gap-1">
-              <Sparkles className="h-3 w-3 text-amber-500" />
-              Sufra Multi-Station Combos
-            </p>
-            <span className="text-[8px] font-mono text-amber-800 bg-amber-100 px-1.5 py-0.5 rounded font-bold">KDS TEST READY</span>
+  return (
+    <div className="space-y-3" id="order-entry">
+      {!compact && (
+        <>
+          <h1 className="text-[26px] font-extrabold leading-tight">Order entry</h1>
+          <div className="rounded-xl border px-4 py-3.5 flex items-center gap-3 text-[15px]" style={card}>
+            <AlertCircle className="h-5 w-5 shrink-0" />
+            <span><strong>Live venues: orders come in from Square.</strong> This register only appears in the demo, for trying the screens without Square.</span>
+          </div>
+        </>
+      )}
+
+      <div className={`grid grid-cols-1 gap-3 ${compact ? '' : 'lg:grid-cols-[minmax(0,1fr)_minmax(300px,0.7fr)]'}`}>
+        {/* Menu */}
+        <div className="space-y-3 min-w-0">
+          <div className="flex flex-wrap items-center gap-1.5" id="order-entry-presets">
+            <span className="text-xs font-semibold mr-1" style={{ color: 'var(--c-sub)' }}>Test orders:</span>
+            {presets.map(pr => (
+              <button key={pr.id} id={pr.id} type="button" onClick={() => loadQuickCombo(pr.type)} className="h-8 px-3 rounded-full text-xs font-semibold cursor-pointer border" style={{ ...card, color: 'var(--c-text)' }}>
+                {pr.label}
+              </button>
+            ))}
           </div>
           <div className="flex flex-wrap gap-1.5">
-            <button
-              id="btn-combo-royal"
-              onClick={() => loadQuickCombo('sufra_multi_royal')}
-              className="px-2.5 py-1.5 text-[11px] font-tech font-extrabold bg-[#3F1C1A] text-[#EDD7A1] border border-[#E5A330] hover:bg-[#2A1312] rounded-lg shadow-sm transition-all cursor-pointer flex items-center gap-1"
-            >
-              Multi-Station Royal Combo
-            </button>
-            <button
-              id="btn-combo-3caps"
-              onClick={() => loadQuickCombo('pancakes_coffee')}
-              className="px-2.5 py-1.5 text-[11px] font-tech font-bold bg-white text-[#3F1C1A] border border-[#EDD7A1] hover:border-[#E5A330] hover:bg-[#EDD7A1]/20 rounded-lg shadow-xs transition-all cursor-pointer"
-            >
-              3x Cappuccino + Modifiers Test
-            </button>
-            <button
-              id="btn-combo-afghan"
-              onClick={() => loadQuickCombo('afghan_feast')}
-              className="px-2.5 py-1.5 text-[11px] font-tech font-bold bg-white text-[#3F1C1A] border border-[#EDD7A1] hover:border-[#E5A330] hover:bg-[#EDD7A1]/20 rounded-lg shadow-xs transition-all cursor-pointer"
-            >
-              Afghan Feast
-            </button>
-            <button
-              id="btn-combo-lebanese"
-              onClick={() => loadQuickCombo('lebanese_grill')}
-              className="px-2.5 py-1.5 text-[11px] font-tech font-bold bg-white text-[#3F1C1A] border border-[#EDD7A1] hover:border-[#E5A330] hover:bg-[#EDD7A1]/20 rounded-lg shadow-xs transition-all cursor-pointer"
-            >
-              Lebanese Grill
-            </button>
-            <button
-              id="btn-combo-mezze"
-              onClick={() => loadQuickCombo('mezze_dumplings')}
-              className="px-2.5 py-1.5 text-[11px] font-tech font-bold bg-white text-[#3F1C1A] border border-[#EDD7A1] hover:border-[#E5A330] hover:bg-[#EDD7A1]/20 rounded-lg shadow-xs transition-all cursor-pointer"
-            >
-              Mezze & Dumplings
-            </button>
+            {categories.map(cat => (
+              <button key={cat} type="button" id={`btn-pos-category-${cat.replace(/\W+/g, '-')}`} onClick={() => setCategory(cat)} className="h-[38px] px-4 rounded-full text-sm font-semibold cursor-pointer" style={chip(cat === activeCategory)}>
+                {cat}
+              </button>
+            ))}
           </div>
-        </div>
-
-        {/* Menu Grid Categorized */}
-        <div className="space-y-5 max-h-[420px] overflow-y-auto pr-1">
-          {Array.from(new Set<string>(menuItems.map(i => i.category))).map((cat: string) => {
-            const catItems = menuItems.filter(i => i.category === cat);
-            if (catItems.length === 0) return null;
-            return (
-              <div key={cat} className="space-y-2">
-                <h4 className="text-xs font-display font-bold uppercase tracking-wider text-stone-500 border-b border-stone-200/80 pb-1.5">
-                  {cat.toUpperCase()}
-                </h4>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {catItems.map((item) => (
-                    <div
-                      key={item.id}
-                      onClick={() => handleOpenCustomize(item)}
-                      className={`flex justify-between items-center p-3 rounded-xl border text-left transition-all ${
-                        item.inStock
-                          ? 'bg-white border-stone-200 hover:border-amber-400 hover:bg-amber-50/20 cursor-pointer shadow-sm'
-                          : 'bg-stone-50/60 border-stone-100 opacity-60 cursor-not-allowed'
-                      }`}
-                    >
-                      <div className="space-y-0.5">
-                        <p className="text-xs font-bold text-stone-800">{item.name}</p>
-                        <p className="text-[10px] text-stone-500 font-mono font-bold">${item.price.toFixed(2)} AUD</p>
-                      </div>
-                      <div className="flex items-center gap-1">
-                        {item.inStock ? (
-                          <>
-                            <button
-                              id={`btn-customize-${item.id}`}
-                              type="button"
-                              onClick={(e) => { e.stopPropagation(); handleOpenCustomize(item); }}
-                              className="p-1.5 bg-amber-50 text-amber-800 hover:bg-amber-100 border border-amber-200 rounded-lg text-[10px] font-mono font-bold flex items-center gap-1 cursor-pointer transition-all"
-                              title="Customize Modifiers"
-                            >
-                              <SlidersHorizontal className="h-3 w-3 text-amber-600" />
-                            </button>
-                            <button
-                              id={`btn-quick-add-${item.id}`}
-                              type="button"
-                              onClick={(e) => quickAddNoMods(item, e)}
-                              className="p-1.5 bg-stone-50 text-stone-700 hover:bg-stone-100 border border-stone-200 rounded-lg text-[10px] font-mono font-bold flex items-center gap-1 cursor-pointer transition-all"
-                              title="Quick Add (Default)"
-                            >
-                              <Plus className="h-3 w-3 text-stone-600" />
-                            </button>
-                          </>
-                        ) : (
-                          <span className="text-[9px] font-mono flex items-center gap-1 text-amber-600 uppercase font-bold">
-                            <AlertTriangle className="h-3 w-3" /> OUT
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Right Column: Order Entry Cart */}
-      <div className="lg:col-span-5 bg-stone-50/60 border border-stone-200/80 rounded-xl p-5 flex flex-col justify-between shadow-sm">
-        <div>
-          <div className="flex justify-between items-center mb-4">
-            <h3 className="text-sm font-tech font-bold text-stone-900 flex items-center gap-2 uppercase tracking-wider">
-              <ShoppingCart className="h-4 w-4 text-brand-orange" />
-              New Ticket Queue ({cart.length} line items)
-            </h3>
-            <button
-              id="btn-clear-cart"
-              onClick={clearCart}
-              className="text-stone-400 hover:text-stone-700 text-xs font-bold cursor-pointer"
-            >
-              Clear
-            </button>
-          </div>
-
-          {/* Form details */}
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div className="grid grid-cols-2 gap-2">
-              <div className="space-y-1">
-                <label className="text-[9px] font-mono text-stone-500 uppercase font-bold">Customer Name</label>
-                <div className="relative">
-                  <User className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-stone-400" />
-                  <input
-                    id="input-customer-name"
-                    type="text"
-                    required
-                    placeholder="e.g. David W."
-                    value={customerName}
-                    onChange={(e) => setCustomerName(e.target.value)}
-                    className="w-full bg-white border border-stone-200 rounded-lg px-2.5 py-1.5 pl-8 text-xs text-stone-800 focus:outline-none focus:ring-2 focus:ring-brand-orange/20 focus:border-brand-orange transition-all"
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-1">
-                <label className="text-[9px] font-mono text-stone-500 uppercase font-bold">Destination</label>
-                <select
-                  id="select-table-number"
-                  value={tableNumber}
-                  onChange={(e) => setTableNumber(e.target.value)}
-                  className="w-full bg-white border border-stone-200 rounded-lg px-2.5 py-1.5 text-xs text-stone-800 focus:outline-none focus:ring-2 focus:ring-brand-orange/20 focus:border-brand-orange transition-all cursor-pointer font-bold"
-                >
-                  {tableOptions.map(opt => (
-                    <option key={opt} value={opt}>{opt}</option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            {activeComboName && (
-              <div className="bg-[#3F1C1A] text-[#EDD7A1] border border-[#E5A330] p-2 rounded-lg text-xs font-tech font-bold flex items-center justify-between shadow-xs">
-                <span>{activeComboName}</span>
-                <button type="button" onClick={() => setActiveComboName(null)} className="text-[#EDD7A1]/60 hover:text-white">
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            )}
-
-            <div className="space-y-1">
-              <label className="text-[9px] font-mono text-stone-500 uppercase font-bold">Order Notes</label>
-              <textarea
-                id="input-order-notes"
-                placeholder="e.g. Extra hot, sauce on side..."
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                className="w-full h-12 bg-white border border-stone-200 rounded-lg px-2.5 py-1.5 text-xs text-stone-800 focus:outline-none focus:ring-2 focus:ring-brand-orange/20 focus:border-brand-orange resize-none transition-all"
-              />
-            </div>
-
-            {/* Cart Items List */}
-            <div className="space-y-2 border-t border-stone-250 pt-3">
-              <span className="text-[9px] font-mono text-stone-500 uppercase font-bold">Line Items ({cart.length})</span>
-              <div className="space-y-2 max-h-[160px] overflow-y-auto pr-1">
-                {cart.length === 0 ? (
-                  <div className="p-6 text-center border border-dashed border-stone-200 rounded-xl bg-white text-stone-400 text-xs font-mono font-bold">
-                    No items selected. Click menu items to add with custom modifiers.
-                  </div>
-                ) : (
-                  cart.map((line) => (
-                    <div key={line.cartId} className="flex justify-between items-start bg-white p-2.5 rounded-lg border border-stone-200 shadow-xs">
-                      <div className="space-y-1">
-                        <div className="flex items-center gap-1.5">
-                          <p className="text-xs font-bold text-stone-800 font-sans">{line.name}</p>
-                          <span className="text-[9px] text-stone-500 font-mono font-bold">${line.price.toFixed(2)}</span>
-                        </div>
-
-                        {/* Selected Modifiers list */}
-                        {line.modifiers.length > 0 ? (
-                          <div className="flex flex-wrap gap-1">
-                            {line.modifiers.map(mod => (
-                              <span key={mod} className="text-[8px] font-mono font-bold bg-amber-50 text-amber-800 border border-amber-200 px-1.5 py-0.5 rounded uppercase">
-                                • {mod}
-                              </span>
-                            ))}
-                          </div>
-                        ) : (
-                          <span className="text-[8px] font-mono text-stone-400 italic">Default Options</span>
-                        )}
-                      </div>
-
-                      <button
-                        id={`btn-remove-line-${line.cartId}`}
-                        type="button"
-                        onClick={() => removeFromCart(line.cartId)}
-                        className="p-1 bg-stone-50 hover:bg-rose-50 text-stone-400 hover:text-rose-600 rounded border border-stone-200 cursor-pointer transition-all shrink-0 ml-2"
-                        title="Remove Item"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
+          <div className="grid gap-2.5" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))' }}>
+            {menuItems.filter(i => i.category === activeCategory).map(item => (
+              <div
+                key={item.id}
+                onClick={() => handleOpenCustomize(item)}
+                className={`rounded-xl border p-3 min-h-[100px] flex flex-col justify-between gap-2 ${item.inStock ? 'cursor-pointer' : 'cursor-not-allowed opacity-70'}`}
+                style={card}
+                id={`pos-item-${item.id}`}
+              >
+                <div className="text-base font-bold leading-tight break-words">{item.name}</div>
+                <div className="flex items-end justify-between gap-2">
+                  <span className="text-[13px]" style={{ color: item.inStock ? 'var(--c-sub)' : 'var(--c-bad)' }}>
+                    {item.inStock ? `${item.category} · $${item.price.toFixed(2)}` : 'Out of stock'}
+                  </span>
+                  {item.inStock && (
+                    <span className="flex gap-1">
+                      <button id={`btn-customize-${item.id}`} type="button" onClick={(e) => { e.stopPropagation(); handleOpenCustomize(item); }} title="Add with options" className="w-8 h-8 rounded-lg flex items-center justify-center cursor-pointer" style={{ background: 'var(--c-chip)', color: 'var(--c-text)' }}>
+                        <SlidersHorizontal className="h-3.5 w-3.5" />
                       </button>
-                    </div>
-                  ))
-                )}
+                      <button id={`btn-quick-add-${item.id}`} type="button" onClick={(e) => quickAddNoMods(item, e)} title="Quick add" className="w-8 h-8 rounded-lg flex items-center justify-center cursor-pointer" style={{ background: 'var(--c-chip)', color: 'var(--c-text)' }}>
+                        <Plus className="h-4 w-4" />
+                      </button>
+                    </span>
+                  )}
+                </div>
               </div>
-            </div>
-          </form>
+            ))}
+          </div>
         </div>
 
-        {/* Form Actions */}
-        <div className="border-t border-stone-200 pt-4 mt-4 space-y-3">
-          <div className="flex justify-between items-center text-xs font-mono px-1">
-            <span className="text-stone-500 uppercase font-bold">TOTAL AMOUNT</span>
-            <span className="text-stone-950 font-display font-extrabold text-lg">${getCartTotal().toFixed(2)} AUD</span>
+        {/* Current order */}
+        <form onSubmit={handleSubmit} className="rounded-xl border p-4 flex flex-col gap-3 min-h-[460px]" style={card} id="current-order">
+          <div className="flex justify-between items-center">
+            <h2 className="text-lg font-bold">Current order</h2>
+            {cart.length > 0 && (
+              <button id="btn-clear-cart" type="button" onClick={clearCart} className="text-[13px] font-semibold underline cursor-pointer" style={{ color: 'var(--c-sub)' }}>Clear</button>
+            )}
           </div>
-
-          {isOffline ? (
-            <div className="flex items-center gap-2 bg-amber-50 border border-amber-200 p-2.5 rounded-lg text-amber-800 text-xs shadow-sm">
-              <AlertTriangle className="h-4 w-4 text-amber-600 flex-shrink-0" />
-              <span>
-                <strong>Offline Mode:</strong> Queued locally. Will auto-sync when network returns.
-              </span>
-            </div>
-          ) : null}
-
-          {successMessage && (
-            <div className="bg-emerald-50 border border-emerald-200 p-2.5 rounded-lg text-emerald-800 text-xs font-mono text-center shadow-sm font-bold">
-              {successMessage}
+          <div className="grid grid-cols-2 gap-2">
+            <label className="block">
+              <span className="block text-[13px] mb-1" style={{ color: 'var(--c-sub)' }}>Customer name</span>
+              <input id="input-customer-name" type="text" placeholder="Name" value={customerName} onChange={(e) => setCustomerName(e.target.value)} className="w-full h-10 rounded-lg border px-3 text-sm" />
+            </label>
+            <label className="block">
+              <span className="block text-[13px] mb-1" style={{ color: 'var(--c-sub)' }}>Table or takeaway</span>
+              <select id="select-table-number" value={tableNumber} onChange={(e) => setTableNumber(e.target.value)} className="w-full h-10 rounded-lg border px-2.5 text-sm cursor-pointer">
+                {tableOptions.map(opt => <option key={opt} value={opt}>{opt}</option>)}
+              </select>
+            </label>
+          </div>
+          {activeComboName && (
+            <div className="rounded px-2.5 py-1.5 text-xs font-bold flex items-center justify-between" style={{ background: '#FBE7B5', color: '#3d2c00' }}>
+              <span>Combo: {activeComboName}</span>
+              <button type="button" aria-label="Remove combo name" onClick={() => setActiveComboName(null)} className="cursor-pointer"><X className="h-3.5 w-3.5" /></button>
             </div>
           )}
+          <label className="block">
+            <span className="block text-[13px] mb-1" style={{ color: 'var(--c-sub)' }}>Order note</span>
+            <textarea id="input-order-notes" placeholder="e.g. Nut allergy" value={notes} onChange={(e) => setNotes(e.target.value)} className="w-full h-14 rounded-lg border px-3 py-2 text-sm resize-none" />
+          </label>
 
+          <div className="flex-1 overflow-y-auto max-h-[260px] -mx-1 px-1">
+            {cart.length === 0 ? (
+              <p className="text-sm" style={{ color: 'var(--c-sub)' }}>Tap items to add them.</p>
+            ) : cart.map(line => (
+              <div key={line.cartId} className="flex justify-between items-start gap-2 py-2 border-b" style={{ borderColor: 'var(--c-line)' }}>
+                <div className="min-w-0">
+                  <div className="text-[15px] font-semibold">1 {line.name} <span className="text-[13px] font-normal" style={{ color: 'var(--c-sub)' }}>${line.price.toFixed(2)}</span></div>
+                  {line.modifiers.map(mod => <div key={mod} className="text-[13px]" style={{ color: 'var(--c-mod)' }}>{mod}</div>)}
+                </div>
+                <button id={`btn-remove-line-${line.cartId}`} type="button" onClick={() => removeFromCart(line.cartId)} title="Remove item" className="w-8 h-8 rounded-lg flex items-center justify-center cursor-pointer shrink-0" style={{ background: 'var(--c-chip)', color: 'var(--c-text)' }}>
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            ))}
+          </div>
+
+          <div className="flex justify-between items-center text-[15px]">
+            <span style={{ color: 'var(--c-sub)' }}>Total</span>
+            <span className="font-extrabold text-lg">${getCartTotal().toFixed(2)}</span>
+          </div>
+          {isOffline && (
+            <div className="rounded-lg px-3 py-2 text-[13px]" style={{ background: 'var(--c-warn-bg)', color: 'var(--c-warn)' }}>
+              <strong>Offline:</strong> the order is kept here and sent when the internet is back.
+            </div>
+          )}
+          {successMessage && (
+            <div className="rounded-lg px-3 py-2 text-[13px] font-semibold" style={{ background: 'var(--c-ok-bg)', color: 'var(--c-ok)' }}>{successMessage}</div>
+          )}
           <button
             id="btn-place-square-order"
-            onClick={handleSubmit}
+            type="submit"
             disabled={cart.length === 0}
-            className={`w-full py-3 rounded-lg font-tech font-extrabold text-xs uppercase tracking-wider transition-all flex items-center justify-center gap-2 border shadow-sm ${
-              cart.length > 0 && !isOffline
-                ? 'bg-[#E5A330] hover:bg-[#d69320] text-[#3F1C1A] border-[#E5A330] active:scale-[0.98] cursor-pointer'
-                : cart.length > 0 && isOffline
-                ? 'bg-[#EDD7A1] hover:bg-[#e2c789] text-[#3F1C1A] border-[#E5A330] active:scale-[0.98] cursor-pointer'
-                : 'bg-stone-100 border-stone-200 text-stone-400 cursor-not-allowed'
-            }`}
+            className="w-full h-[50px] rounded-lg text-[17px] font-bold cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
+            style={{ background: 'var(--c-primary)', color: 'var(--c-on-primary)' }}
           >
-            {isOffline ? 'Queue Offline Order' : 'Send Order to Sufra KDS'}
+            {isOffline ? 'Keep order until online' : 'Send to kitchen'}
           </button>
-        </div>
+        </form>
       </div>
 
-      {/* CUSTOM MODIFIER SELECTION MODAL */}
+      {/* Options for one item */}
       {selectedMenuItem && (
-        <div className="fixed inset-0 bg-black/70 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full border border-stone-300 shadow-2xl p-6 space-y-4 animate-in fade-in duration-200">
-            <div className="flex justify-between items-start border-b border-stone-150 pb-3">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,.55)' }}>
+          <div className="rounded-xl w-full max-w-md p-[18px] space-y-3" style={{ background: 'var(--c-surface)', color: 'var(--c-text)' }}>
+            <div className="flex justify-between items-start">
               <div>
-                <span className="text-[9px] font-mono font-bold text-amber-700 bg-amber-100 px-2 py-0.5 rounded uppercase">
-                  {selectedMenuItem.category}
-                </span>
-                <h3 className="text-base font-display font-extrabold text-stone-900 mt-1">{selectedMenuItem.name}</h3>
-                <p className="text-xs font-mono text-stone-500 font-bold">${selectedMenuItem.price.toFixed(2)} AUD</p>
+                <div className="text-lg font-extrabold">{selectedMenuItem.name}</div>
+                <div className="text-[13px]" style={{ color: 'var(--c-sub)' }}>{selectedMenuItem.category} · ${selectedMenuItem.price.toFixed(2)}</div>
               </div>
-              <button
-                onClick={() => setSelectedMenuItem(null)}
-                className="p-1 rounded-lg hover:bg-stone-100 text-stone-400 hover:text-stone-700 transition-all cursor-pointer"
-              >
-                <X className="h-5 w-5" />
-              </button>
+              <button type="button" aria-label="Close" onClick={() => setSelectedMenuItem(null)} className="w-9 h-9 flex items-center justify-center cursor-pointer"><X className="h-[18px] w-[18px]" /></button>
             </div>
-
-            <div className="space-y-2">
-              <p className="text-xs font-tech font-bold text-stone-700 uppercase tracking-wider">
-                Select Modifiers / Preparation Options:
-              </p>
-              <div className="grid grid-cols-2 gap-2 max-h-[220px] overflow-y-auto pr-1">
-                {getCategoryModifiers(selectedMenuItem.category).map(mod => {
-                  const isChecked = activeModifiers.includes(mod);
-                  return (
-                    <button
-                      key={mod}
-                      type="button"
-                      onClick={() => toggleModifier(mod)}
-                      className={`p-2.5 rounded-xl border text-left text-xs font-mono font-bold transition-all flex items-center justify-between cursor-pointer ${
-                        isChecked
-                          ? 'bg-[#3F1C1A] text-[#EDD7A1] border-[#E5A330] shadow-sm'
-                          : 'bg-stone-50 text-stone-700 border-stone-200 hover:bg-stone-100'
-                      }`}
-                    >
-                      <span className="truncate">{mod}</span>
-                      {isChecked && <Check className="h-3.5 w-3.5 text-[#E5A330] shrink-0" />}
-                    </button>
-                  );
-                })}
-              </div>
+            <div className="text-sm font-semibold">Options</div>
+            <div className="grid grid-cols-2 gap-2 max-h-[240px] overflow-y-auto">
+              {getCategoryModifiers(selectedMenuItem.category).map(mod => {
+                const isChecked = activeModifiers.includes(mod);
+                return (
+                  <button key={mod} type="button" onClick={() => toggleModifier(mod)} className="min-h-[42px] px-3 rounded-lg text-left text-[13px] font-semibold flex items-center justify-between gap-2 cursor-pointer" style={chip(isChecked)}>
+                    <span className="break-words">{mod}</span>
+                    {isChecked && <Check className="h-4 w-4 shrink-0" />}
+                  </button>
+                );
+              })}
             </div>
-
-            <div className="pt-2 border-t border-stone-150 flex gap-2">
-              <button
-                id="btn-add-customized-cart"
-                type="button"
-                onClick={addCustomizedToCart}
-                className="flex-1 py-2.5 bg-[#E5A330] hover:bg-[#d69320] text-[#3F1C1A] font-tech font-extrabold text-xs uppercase tracking-wider rounded-xl transition-all shadow-sm cursor-pointer"
-              >
-                Add to Ticket ({activeModifiers.length} mods)
-              </button>
-            </div>
+            <button id="btn-add-customized-cart" type="button" onClick={addCustomizedToCart} className="w-full h-[46px] rounded-lg text-[15px] font-bold cursor-pointer" style={{ background: 'var(--c-primary)', color: 'var(--c-on-primary)' }}>
+              Add to order{activeModifiers.length ? ` (${activeModifiers.length} option${activeModifiers.length > 1 ? 's' : ''})` : ''}
+            </button>
           </div>
         </div>
       )}

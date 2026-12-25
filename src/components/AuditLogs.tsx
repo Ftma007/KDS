@@ -1,6 +1,6 @@
 import React from 'react';
 import { AuditLog } from '../types';
-import { Shield, Search, Trash2, Database, Download } from 'lucide-react';
+import { Search } from 'lucide-react';
 
 interface AuditLogsProps {
   logs: AuditLog[];
@@ -59,107 +59,98 @@ export const AuditLogs: React.FC<AuditLogsProps> = ({ logs, onClearLogs }) => {
     document.body.removeChild(link);
   };
 
-  return (
-    <div className="space-y-4">
-      {/* Header Info */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center bg-stone-50 border border-stone-200 rounded-xl p-5 gap-4">
-        <div className="space-y-1">
-          <h2 className="text-base font-display font-bold text-stone-900 flex items-center gap-2">
-            <Database className="h-4.5 w-4.5 text-brand-orange" />
-            Security & Compliance Audit Logs
-          </h2>
-          <p className="text-xs text-stone-500 mt-1">
-            A permanent record of kitchen actions including order bumps, supervisor recalls, system failures, and configuration adjustments.
-          </p>
-        </div>
+  // Redesign (page 13): title with Export / Clear, role chips, and a plain table.
+  const roles: { key: string; label: string }[] = [
+    { key: 'all', label: 'All roles' },
+    { key: 'administrator', label: 'Administrator' },
+    { key: 'manager', label: 'Manager' },
+    { key: 'kitchen_staff', label: 'Kitchen staff' },
+    { key: 'expeditor', label: 'Expeditor' },
+  ];
+  const roleLabel = (r: string) => roles.find(x => x.key === r)?.label || r.replace('_', ' ');
 
+  return (
+    <div className="space-y-4" id="audit-logs">
+      <div className="flex flex-wrap items-start gap-3">
+        <div className="flex-1 min-w-[240px]">
+          <h1 className="text-[26px] font-extrabold leading-tight">Audit logs</h1>
+          <p className="text-sm mt-1" style={{ color: 'var(--c-sub)' }}>A permanent record of bumps, recalls, failures and setting changes.</p>
+        </div>
         <div className="flex gap-2">
           <button
             id="btn-export-csv"
             onClick={handleDownloadCSV}
-            className="px-3 py-1.5 bg-stone-50 hover:bg-stone-100 text-stone-600 border border-stone-200 rounded-lg text-xs font-mono font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-xs"
+            className="h-[42px] px-4 rounded-lg text-sm font-bold border cursor-pointer"
+            style={{ background: 'var(--c-surface)', color: 'var(--c-text)', borderColor: 'var(--c-line)' }}
           >
-            <Download className="h-3.5 w-3.5" /> Export CSV
+            Export CSV
           </button>
           <button
             id="btn-clear-audit-logs"
             onClick={onClearLogs}
-            className="px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-xs font-mono font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-xs"
+            className="h-[42px] px-4 rounded-lg text-sm font-bold cursor-pointer"
+            style={{ background: '#B3141B', color: '#FFFFFF' }}
           >
-            <Trash2 className="h-3.5 w-3.5" /> Clear Logs
+            Clear logs
           </button>
         </div>
       </div>
 
-      {/* Filter Toolbar */}
-      <div className="bg-stone-50 border border-stone-200 rounded-xl p-4 flex flex-col md:flex-row gap-3">
-        <div className="flex-1 relative">
-          <Search className="absolute left-3 top-3 h-4 w-4 text-stone-400" />
+      <div className="flex flex-wrap items-center gap-2">
+        {roles.map(r => (
+          <button
+            key={r.key}
+            type="button"
+            id={`btn-log-role-${r.key}`}
+            onClick={() => setFilterRole(r.key)}
+            className="h-[34px] px-3.5 rounded-full text-sm font-semibold cursor-pointer"
+            style={filterRole === r.key ? { background: 'var(--c-primary)', color: 'var(--c-on-primary)' } : { background: 'var(--c-chip)', color: 'var(--c-text)' }}
+          >
+            {r.label}
+          </button>
+        ))}
+        <label className="ml-auto flex items-center gap-2 h-[34px] px-3 rounded-full border w-full sm:w-[280px]" style={{ background: 'var(--c-surface)', borderColor: 'var(--c-line)' }}>
+          <Search className="h-4 w-4 shrink-0" style={{ color: 'var(--c-sub)' }} />
+          <span className="sr-only">Search logs</span>
           <input
             id="input-log-search"
             type="text"
-            placeholder="Search by Action, Details, or SQ-Order ID..."
+            placeholder="Search action, details or order"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full bg-white border border-stone-200 rounded-lg px-3 py-2 pl-9 text-xs text-stone-850 focus:outline-hidden focus:border-brand-orange font-sans shadow-xs"
+            className="flex-1 min-w-0 bg-transparent border-0 text-[13px]"
+            style={{ outline: 'none' }}
           />
-        </div>
-
-        <div className="flex gap-2 text-xs">
-          <select
-            id="select-log-role-filter"
-            value={filterRole}
-            onChange={(e) => setFilterRole(e.target.value)}
-            className="bg-white border border-stone-200 rounded-lg px-3 py-2 text-stone-700 focus:outline-hidden focus:border-brand-orange shadow-xs font-semibold"
-          >
-            <option value="all">All Roles</option>
-            <option value="administrator">Administrator</option>
-            <option value="manager">Manager</option>
-            <option value="kitchen_staff">Kitchen Staff</option>
-            <option value="expeditor">Expeditor</option>
-          </select>
-        </div>
+        </label>
       </div>
 
-      {/* Logs Table / Log Terminal */}
-      <div className="bg-white border border-stone-200 rounded-xl p-4 overflow-hidden shadow-sm">
-        <div className="overflow-y-auto max-h-[450px] font-mono text-[11px] leading-relaxed text-stone-600 space-y-1.5 pr-2">
-          {filteredLogs.length === 0 ? (
-            <div className="p-12 text-center text-stone-400 font-semibold">
-              No audit logs match current query filters.
-            </div>
-          ) : (
-            filteredLogs.slice().reverse().map((log) => (
-              <div key={log.id} className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-3 py-1.5 border-b border-stone-100 hover:bg-stone-50/50 px-2 rounded-lg">
-                {/* Timestamp */}
-                <span className="text-stone-400 shrink-0 select-none font-bold">
-                  [{new Date(log.timestamp).toLocaleTimeString()}]
-                </span>
-
-                {/* Role Badge */}
-                <span className={`px-1.5 py-0.5 rounded-lg border uppercase font-extrabold text-[9px] shrink-0 text-center w-24 block ${getRoleBadgeStyle(log.userRole)}`}>
-                  {log.userRole.replace('_', ' ')}
-                </span>
-
-                {/* Action Descriptor */}
-                <span className="text-stone-800 font-extrabold shrink-0">
-                  {log.action}:
-                </span>
-
-                {/* Details */}
-                <span className="text-stone-600 font-medium">
-                  {log.details}
-                </span>
-
-                {/* Optional Order reference */}
-                {log.orderId && (
-                  <span className="sm:ml-auto text-[9px] bg-amber-50 border border-amber-200 text-brand-orange font-extrabold px-2 py-0.5 rounded-lg font-mono select-none">
-                    {log.orderId}
-                  </span>
-                )}
-              </div>
-            ))
-          )}
+      <div className="rounded-xl border overflow-hidden" style={{ background: 'var(--c-surface)', borderColor: 'var(--c-line)' }}>
+        <div className="overflow-auto max-h-[calc(100vh-260px)]">
+          <table className="w-full text-sm border-collapse">
+            <thead>
+              <tr className="text-left text-[11px] font-bold tracking-[.05em]" style={{ color: 'var(--c-sub)' }}>
+                <th className="px-4 py-2.5 font-bold">TIME</th>
+                <th className="px-4 py-2.5 font-bold">ROLE</th>
+                <th className="px-4 py-2.5 font-bold">ACTION</th>
+                <th className="px-4 py-2.5 font-bold">DETAILS</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredLogs.length === 0 ? (
+                <tr><td colSpan={4} className="px-4 py-10 text-center" style={{ color: 'var(--c-sub)' }}>No audit logs match.</td></tr>
+              ) : filteredLogs.slice().reverse().map((log) => (
+                <tr key={log.id} className="border-t align-top" style={{ borderColor: 'var(--c-line)' }}>
+                  <td className="px-4 py-2.5 whitespace-nowrap" style={{ color: 'var(--c-sub)' }}>{new Date(log.timestamp).toLocaleTimeString()}</td>
+                  <td className="px-4 py-2.5 font-bold whitespace-nowrap">{roleLabel(log.userRole)}</td>
+                  <td className="px-4 py-2.5 font-bold">{log.action}</td>
+                  <td className="px-4 py-2.5">
+                    {log.details}
+                    {log.orderId && <span className="ml-2 text-xs" style={{ color: 'var(--c-sub)' }}>{log.orderId}</span>}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       </div>
     </div>

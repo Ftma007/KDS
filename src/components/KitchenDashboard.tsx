@@ -325,703 +325,177 @@ export const KitchenDashboard: React.FC<KitchenDashboardProps> = ({
     chartGrid: (consoleTheme || dashboardTheme) === 'dark' ? '#292524' : '#e7e5e4',
   };
 
+  // Redesign (page 7). Same figures, filters and rush button as before, laid out like the mockup.
+  const dark = (consoleTheme || dashboardTheme) === 'dark';
+  const ink = dark ? '#F2F2F2' : '#111111';
+  const soft = dark ? '#5A5A5A' : '#C9C9C9';
+  const card = { background: 'var(--c-surface)', borderColor: 'var(--c-line)' } as React.CSSProperties;
+  const chip = (on: boolean) => (on ? { background: 'var(--c-primary)', color: 'var(--c-on-primary)' } : { background: 'var(--c-chip)', color: 'var(--c-text)' });
+  const tooltipStyle = { backgroundColor: dark ? '#1C1C1C' : '#FFFFFF', border: `1px solid ${dark ? '#2E2E2E' : '#E3E3E3'}`, borderRadius: 10, color: ink, fontSize: 12 };
+  const tile = (key: 'all' | 'delayed' | 'completed' | 'active', id: string, label: string, value: React.ReactNode, sub: string, onClick: () => void) => {
+    const on = activeKpiFilter === key && (key !== 'all' || selectedStationId === 'all');
+    return (
+      <button id={id} type="button" onClick={onClick} className="text-left rounded-xl px-4 py-3.5 cursor-pointer" style={{ ...card, border: on ? `2px solid ${ink}` : '1px solid var(--c-line)' }}>
+        <div className="text-[13px] font-semibold" style={{ color: 'var(--c-sub)' }}>{label}</div>
+        <div className="text-[33px] font-extrabold leading-tight">{value}</div>
+        <div className="text-[13px]" style={{ color: 'var(--c-sub)' }}>{sub}</div>
+      </button>
+    );
+  };
+  const kpiLabel: Record<string, string> = { all: 'All orders', delayed: 'Late tickets', completed: 'Completed', active: 'Active' };
+
   return (
-    <div className={`space-y-6 transition-all ${consoleTheme ? '' : `p-1 rounded-2xl ${t.bg}`}`} id="operations-dashboard-main">
-      
-      {/* HEADER CONTROL BLOCK */}
-      <div className={`flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 ${consoleTheme ? '' : `border p-6 rounded-2xl shadow-md ${t.card}`}`}>
-        <div>
-          <h1 className={consoleTheme ? 'text-[26px] font-extrabold leading-tight' : 'text-lg font-tech font-black uppercase tracking-wider leading-none'}>
-            {consoleTheme ? 'Operations dashboard' : 'Ops Analytics Control Desk'}
-          </h1>
-          <p className="text-sm text-stone-500 mt-1">
-            Cook times, late tickets and where the kitchen is busiest, live.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
-          {!consoleTheme && (
-          <button
-            onClick={() => setDashboardTheme(prev => prev === 'dark' ? 'light' : 'dark')}
-            className={`px-3 py-2 rounded-lg text-xs font-mono font-bold flex items-center gap-1.5 transition-all cursor-pointer border ${
-              dashboardTheme === 'dark'
-                ? 'bg-stone-800 border-stone-700 text-amber-400 hover:bg-stone-750'
-                : 'bg-stone-100 border-stone-200 text-stone-700 hover:bg-stone-200'
-            }`}
-            title="Toggle Dashboard Theme"
-          >
-            {dashboardTheme === 'dark' ? 'Theme: Deep Onyx' : 'Theme: Stone Clean'}
-          </button>
-          )}
-
-          {/* Simulate Peak Rush */}
-          <button
-            id="btn-trigger-peak-rush-simulation"
-            onClick={onSimulateRush}
-            className="flex items-center justify-center gap-2 h-10 px-4 bg-brand-orange hover:bg-orange-600 text-white text-sm font-bold rounded-lg cursor-pointer active:scale-95 transition-all"
-          >
-            <Flame className="h-4 w-4" />
-            Simulate rush hour (+5 tickets)
-          </button>
-        </div>
+    <div className="space-y-3" id="operations-dashboard-main">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-[29px] font-extrabold leading-tight">Operations dashboard</h1>
+        <button
+          id="btn-trigger-peak-rush-simulation"
+          onClick={onSimulateRush}
+          className="h-11 px-4 rounded-lg text-[15px] font-bold border cursor-pointer"
+          style={{ ...card, color: 'var(--c-text)' }}
+        >
+          Simulate rush hour (+5 tickets)
+        </button>
       </div>
 
-      {/* KPI HIGHLIGHT TILES (INTELLIGENT FILTERS) */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4" id="dashboard-kpis-grid">
-        
-        {/* KPI 1: Speed Latency */}
-        <button
-          onClick={() => {
-            setActiveKpiFilter(activeKpiFilter === 'all' ? 'all' : 'all');
-            setSelectedStationId('all');
-          }}
-          className={`text-left p-5 border rounded-2xl flex items-center justify-between transition-all shadow-xs cursor-pointer active:scale-98 ${t.card} ${
-            activeKpiFilter === 'all' && selectedStationId === 'all' ? 'ring-2 ring-brand-orange/60' : 'hover:scale-[1.01]'
-          }`}
-        >
-          <div className="space-y-1">
-            <span className="text-[10px] font-tech font-black uppercase text-stone-400 tracking-widest">
-              Avg Cook Duration
-            </span>
-            <div className="flex items-baseline gap-1">
-              <span className={`text-2xl font-tech font-black ${t.title}`}>
-                {averagePrepTimeMinutes}m
-              </span>
-              <span className="text-[10px] font-mono font-bold text-emerald-500 flex items-center gap-0.5">
-                <TrendingUp className="h-3 w-3" /> -1.2m
-              </span>
-            </div>
-            <p className="text-[10px] text-stone-500 font-mono font-medium">
-              SLA Threshold: &lt; 12m
-            </p>
-          </div>
-          <div className="p-3 bg-brand-orange/10 rounded-xl text-brand-orange">
-            <Clock className="h-6 w-6" />
-          </div>
-        </button>
-
-        {/* KPI 2: SLA Breaches */}
-        <button
-          onClick={() => {
-            setActiveKpiFilter(activeKpiFilter === 'delayed' ? 'all' : 'delayed');
-          }}
-          className={`text-left p-5 border rounded-2xl flex items-center justify-between transition-all shadow-xs cursor-pointer active:scale-98 ${t.card} ${
-            activeKpiFilter === 'delayed' ? 'ring-2 ring-rose-500/80 bg-rose-500/5' : 'hover:scale-[1.01]'
-          }`}
-        >
-          <div className="space-y-1">
-            <span className="text-[10px] font-tech font-black uppercase text-stone-400 tracking-widest">
-              SLA Warning Tickets
-            </span>
-            <div className="flex items-baseline gap-1">
-              <span className={`text-2xl font-tech font-black ${slaWarningCount > 0 ? 'text-rose-500' : t.title}`}>
-                {slaWarningCount}
-              </span>
-              <span className={`text-[9px] font-mono px-1.5 py-0.5 rounded font-black uppercase ${
-                slaWarningCount > 0 ? 'bg-rose-500/10 text-rose-400' : 'bg-stone-500/10 text-stone-400'
-              }`}>
-                &gt;10 min aging
-              </span>
-            </div>
-            <p className="text-[10px] text-stone-500 font-mono font-medium">
-              {activeKpiFilter === 'delayed' ? 'Showing ONLY delayed tickets' : 'Click to filter delayed tickets'}
-            </p>
-          </div>
-          <div className={`p-3 rounded-xl ${slaWarningCount > 0 ? 'bg-rose-500/15 text-rose-500' : 'bg-stone-500/10 text-stone-400'}`}>
-            <AlertTriangle className="h-6 w-6" />
-          </div>
-        </button>
-
-        {/* KPI 3: Fulfillment Rate */}
-        <button
-          onClick={() => {
-            setActiveKpiFilter(activeKpiFilter === 'completed' ? 'all' : 'completed');
-          }}
-          className={`text-left p-5 border rounded-2xl flex items-center justify-between transition-all shadow-xs cursor-pointer active:scale-98 ${t.card} ${
-            activeKpiFilter === 'completed' ? 'ring-2 ring-emerald-500/80 bg-emerald-500/5' : 'hover:scale-[1.01]'
-          }`}
-        >
-          <div className="space-y-1">
-            <span className="text-[10px] font-tech font-black uppercase text-stone-400 tracking-widest">
-              Today's Pass Rate
-            </span>
-            <div className="flex items-baseline gap-1">
-              <span className={`text-2xl font-tech font-black ${t.title}`}>
-                {fulfillmentRate}%
-              </span>
-              <span className="text-[10px] font-mono font-bold text-stone-500">
-                {completedOrders.length}/{totalOrdersCount}
-              </span>
-            </div>
-            <p className="text-[10px] text-stone-500 font-mono font-medium">
-              {activeKpiFilter === 'completed' ? 'Showing ONLY completed tickets' : 'Click to filter completed'}
-            </p>
-          </div>
-          <div className="p-3 bg-emerald-500/10 rounded-xl text-emerald-500">
-            <CheckCircle2 className="h-6 w-6" />
-          </div>
-        </button>
-
-        {/* KPI 4: Queue Load Factor */}
-        <button
-          onClick={() => {
-            setActiveKpiFilter(activeKpiFilter === 'active' ? 'all' : 'active');
-          }}
-          className={`text-left p-5 border rounded-2xl flex items-center justify-between transition-all shadow-xs cursor-pointer active:scale-98 ${t.card} ${
-            activeKpiFilter === 'active' ? 'ring-2 ring-indigo-500/80 bg-indigo-500/5' : 'hover:scale-[1.01]'
-          }`}
-        >
-          <div className="space-y-1">
-            <span className="text-[10px] font-tech font-black uppercase text-stone-400 tracking-widest">
-              Active Cook Volume
-            </span>
-            <div className="flex items-baseline gap-1">
-              <span className={`text-2xl font-tech font-black ${t.title}`}>
-                {activeOrders.length}
-              </span>
-              <span className="text-[9px] font-mono bg-indigo-500/10 text-indigo-400 px-1.5 py-0.5 rounded font-black uppercase">
-                Preparing slips
-              </span>
-            </div>
-            <p className="text-[10px] text-stone-500 font-mono font-medium">
-              {activeKpiFilter === 'active' ? 'Showing ONLY active slips' : 'Click to filter active'}
-            </p>
-          </div>
-          <div className="p-3 bg-indigo-500/10 rounded-xl text-indigo-400">
-            <Gauge className="h-6 w-6" />
-          </div>
-        </button>
-
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3" id="dashboard-kpis-grid">
+        {tile('all', 'kpi-avg-cook', 'Avg cook time', `${averagePrepTimeMinutes}m`, 'Target under 12m', () => { setActiveKpiFilter('all'); setSelectedStationId('all'); })}
+        {tile('delayed', 'kpi-late', 'Late tickets', slaWarningCount, 'Over 10 min · tap to filter', () => setActiveKpiFilter(activeKpiFilter === 'delayed' ? 'all' : 'delayed'))}
+        {tile('completed', 'kpi-pass-rate', "Today's pass rate", `${fulfillmentRate}%`, `${completedOrders.length} of ${totalOrdersCount} · tap to filter`, () => setActiveKpiFilter(activeKpiFilter === 'completed' ? 'all' : 'completed'))}
+        {tile('active', 'kpi-active', 'Active tickets', activeOrders.length, 'Preparing · tap to filter', () => setActiveKpiFilter(activeKpiFilter === 'active' ? 'all' : 'active'))}
       </div>
 
-      {/* CO-PILOT ADVISOR CARDS */}
-      <div className={`border p-5 rounded-2xl ${t.card}`} id="dashboard-copilot-panel">
-        <div className="flex items-center justify-between mb-3.5 pb-2 border-b border-stone-800">
-          <div className="flex items-center gap-1.5">
-            <Sparkles className="h-4.5 w-4.5 text-brand-orange animate-pulse" />
-            <h3 className="text-xs font-tech font-black uppercase tracking-widest text-stone-400">
-              Kitchen Co-Pilot Predictive Insights
-            </h3>
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)] gap-3">
+        <div className="rounded-xl border p-4 flex flex-col min-h-[290px]" style={card} id="dashboard-queue-by-station">
+          <div className="flex flex-wrap justify-between items-baseline gap-2">
+            <h2 className="text-lg font-bold">Queue by station</h2>
+            <span className="text-[13px]" style={{ color: 'var(--c-sub)' }}>Dark: active · Light: bumped</span>
           </div>
-          <span className="text-[8px] font-mono bg-brand-orange/10 text-brand-orange border border-brand-orange/20 px-2 py-0.5 rounded font-black uppercase">
-            Auto-Generated Live
-          </span>
-        </div>
-        
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-          {copilotInsights.map((insight) => (
-            <div 
-              key={insight.id}
-              className={`p-3.5 rounded-xl border flex flex-col justify-between gap-1.5 transition-all text-xs ${
-                insight.type === 'critical'
-                  ? 'bg-rose-500/10 border-rose-500/30 text-rose-200'
-                  : insight.type === 'warning'
-                  ? 'bg-amber-500/10 border-amber-500/30 text-amber-200'
-                  : insight.type === 'success'
-                  ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-200'
-                  : 'bg-stone-500/10 border-stone-500/20 text-stone-300'
-              }`}
-            >
-              <div className="flex justify-between items-start gap-2">
-                <h4 className="font-tech font-black uppercase tracking-wider text-white">
-                  {insight.title}
-                </h4>
-                <span className={`text-[8px] font-mono px-1.5 py-0.2 rounded font-black uppercase ${
-                  insight.type === 'critical'
-                    ? 'bg-rose-500/20 text-rose-400'
-                    : insight.type === 'warning'
-                    ? 'bg-amber-500/20 text-amber-400'
-                    : insight.type === 'success'
-                    ? 'bg-emerald-500/20 text-emerald-400'
-                    : 'bg-stone-500/20 text-stone-300'
-                }`}>
-                  {insight.badge}
-                </span>
-              </div>
-              <p className="text-[11px] leading-relaxed text-stone-400 font-medium">
-                {insight.message}
-              </p>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      {/* DOUBLE CHART ROW WITH GRADIENTS */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        
-        {/* Bar Chart: Workloads with Custom Interactive Highlights */}
-        <div className={`lg:col-span-8 border p-5 rounded-2xl shadow-md flex flex-col h-[400px] ${t.card}`}>
-          <div className="flex justify-between items-center mb-4 border-b border-stone-800 pb-3">
-            <div>
-              <h3 className="text-xs font-tech font-black uppercase tracking-widest text-white flex items-center gap-1.5">
-                <Utensils className="h-4 w-4 text-brand-orange" />
-                Line-by-Line Queue Load Factor
-              </h3>
-              <p className="text-[10px] text-stone-400 font-mono mt-0.5">
-                Click on any cook station in the right side list to isolate line queue data.
-              </p>
-            </div>
-            
-            <div className="flex items-center gap-1.5">
-              {selectedStationId !== 'all' && (
-                <button
-                  onClick={() => setSelectedStationId('all')}
-                  className="text-[9px] font-mono bg-stone-800 hover:bg-stone-700 text-stone-300 px-2.5 py-1 rounded-md uppercase border border-stone-700 cursor-pointer"
-                >
-                  Clear Zoom [X]
-                </button>
-              )}
-              <span className="text-[10px] font-mono bg-brand-orange/10 text-brand-orange border border-brand-orange/20 px-2 py-0.5 rounded font-bold uppercase">
-                {selectedStationId === 'all' ? 'All Stations' : `Station: ${selectedStationId.replace('st-', '').toUpperCase()}`}
-              </span>
-            </div>
+          <div className="flex flex-wrap gap-1.5 mt-2">
+            <button type="button" id="btn-dash-station-all" onClick={() => setSelectedStationId('all')} className="h-[34px] px-3.5 rounded-full text-[13px] font-semibold cursor-pointer" style={chip(selectedStationId === 'all')}>All stations</button>
+            {stations.map(st => (
+              <button key={st.id} type="button" id={`btn-dash-station-${st.id}`} onClick={() => setSelectedStationId(st.id)} className="h-[34px] px-3.5 rounded-full text-[13px] font-semibold cursor-pointer" style={chip(selectedStationId === st.id)}>
+                {st.name.replace(' Station', '')}
+              </button>
+            ))}
           </div>
-
-          <div className="flex-1 w-full min-h-0 text-[10px] font-mono">
+          <div className="flex-1 min-h-[180px] mt-2 text-xs">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart
-                data={stationWorkloadData}
-                margin={{ top: 10, right: 15, left: -20, bottom: 5 }}
-              >
-                <XAxis dataKey="name" stroke={t.chartLabel} fontSize={10} tickLine={false} />
-                <YAxis stroke={t.chartLabel} fontSize={10} tickLine={false} allowDecimals={false} />
-                <Tooltip
-                  contentStyle={{
-                    backgroundColor: '#1c1917',
-                    border: '1px solid #44403c',
-                    borderRadius: '12px',
-                    color: '#ffffff',
-                    fontFamily: 'monospace',
-                    fontSize: '11px',
-                    boxShadow: '0 10px 15px -3px rgba(0,0,0,0.5)',
-                  }}
-                  cursor={{ fill: '#ea580c', opacity: 0.08 }}
-                />
-                <Legend verticalAlign="top" height={36} iconType="circle" iconSize={8} />
-                <Bar 
-                  dataKey="Active (Prep)" 
-                  fill="#ea580c" 
-                  radius={[5, 5, 0, 0]} 
-                  onClick={(data) => {
-                    if (data && data.id) setSelectedStationId(data.id);
-                  }}
-                  className="cursor-pointer"
-                />
-                <Bar 
-                  dataKey="Completed (Bumped)" 
-                  fill="#2563eb" 
-                  radius={[5, 5, 0, 0]} 
-                  onClick={(data) => {
-                    if (data && data.id) setSelectedStationId(data.id);
-                  }}
-                  className="cursor-pointer"
-                />
+              <BarChart data={selectedStationId === 'all' ? stationWorkloadData : stationWorkloadData.filter(d => d.id === selectedStationId)} margin={{ top: 10, right: 6, left: 6, bottom: 0 }} barGap={4}>
+                <XAxis dataKey="name" interval={0} stroke="none" tick={{ fill: dark ? '#A3A3A3' : '#5C5C5C', fontSize: 12 }} tickLine={false} axisLine={{ stroke: dark ? '#2E2E2E' : '#E3E3E3' }} />
+                <YAxis hide allowDecimals={false} />
+                <Tooltip contentStyle={tooltipStyle} cursor={{ fill: dark ? '#262626' : '#F0F0F0' }} />
+                <Bar dataKey="Active (Prep)" fill={ink} radius={[3, 3, 0, 0]} maxBarSize={24} onClick={(d: any) => d && d.id && setSelectedStationId(d.id)} className="cursor-pointer" />
+                <Bar dataKey="Completed (Bumped)" fill={soft} radius={[3, 3, 0, 0]} maxBarSize={24} onClick={(d: any) => d && d.id && setSelectedStationId(d.id)} className="cursor-pointer" />
               </BarChart>
             </ResponsiveContainer>
           </div>
         </div>
 
-        {/* Pie Chart: Menu Categories */}
-        <div className={`lg:col-span-4 border p-5 rounded-2xl shadow-md flex flex-col h-[400px] ${t.card}`}>
-          <div className="flex justify-between items-center mb-4 border-b border-stone-800 pb-3">
-            <h3 className="text-xs font-tech font-black uppercase tracking-widest text-white flex items-center gap-1.5">
-              <Zap className="h-4 w-4 text-brand-orange" />
-              Categorised Ticket Volume
-            </h3>
-            <span className="text-[10px] font-mono text-stone-400 uppercase font-black">
-              All-Day Split
-            </span>
+        <div className="rounded-xl border p-4" style={card} id="dashboard-insights">
+          <h2 className="text-lg font-bold mb-3">Kitchen insights</h2>
+          <div className="space-y-2.5">
+            {copilotInsights.map(ins => {
+              const loud = ins.type === 'critical' || ins.type === 'warning' || ins.id === 'station-load';
+              return (
+                <div key={ins.id} className="rounded-lg px-3.5 py-2.5" style={loud ? { background: ins.type === 'critical' ? 'var(--c-bad-bg)' : '#FBE7B5', color: ins.type === 'critical' ? 'var(--c-bad)' : '#3d2c00' } : { background: 'var(--c-chip)', color: 'var(--c-text)' }}>
+                  <div className="text-[15px] font-bold">{ins.title}</div>
+                  <div className="text-sm mt-0.5 leading-snug" style={loud ? undefined : { color: 'var(--c-sub)' }}>{ins.message}</div>
+                </div>
+              );
+            })}
           </div>
+        </div>
+      </div>
 
-          <div className="flex-1 w-full min-h-0 flex flex-col justify-center text-[10px] font-mono relative">
-            <div className="h-56">
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie
-                    data={categorySplitData}
-                    cx="50%"
-                    cy="50%"
-                    innerRadius={54}
-                    outerRadius={78}
-                    paddingAngle={4}
-                    dataKey="value"
-                  >
-                    {categorySplitData.map((entry, index) => (
-                      <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
-                    ))}
-                  </Pie>
-                  <Tooltip
-                    contentStyle={{
-                      backgroundColor: '#1c1917',
-                      border: '1px solid #44403c',
-                      borderRadius: '12px',
-                      color: '#ffffff',
-                      fontFamily: 'monospace',
-                      fontSize: '11px',
-                    }}
-                  />
-                </PieChart>
-              </ResponsiveContainer>
-            </div>
-
-            {/* Premium Legend Layout */}
-            <div className="grid grid-cols-2 gap-2 mt-4 px-2 text-[11px] font-bold">
-              {categorySplitData.map((item, index) => (
-                <div key={item.name} className="flex items-center gap-2 bg-stone-900/40 px-2.5 py-1.5 rounded-lg border border-stone-800/60">
-                  <span 
-                    className="w-2.5 h-2.5 rounded-full shrink-0" 
-                    style={{ backgroundColor: COLORS[index % COLORS.length] }} 
-                  />
-                  <span className="text-stone-300 truncate uppercase">{item.name} ({item.value})</span>
+      {currentSelectedStationInfo && (
+        <div className="rounded-xl border p-4" style={card} id="dashboard-station-drilldown">
+          <div className="flex flex-wrap justify-between items-baseline gap-2 mb-2">
+            <h2 className="text-lg font-bold">{currentSelectedStationInfo.name}: still to make</h2>
+            <span className="text-[13px]" style={{ color: 'var(--c-sub)' }}>{currentSelectedStationInfo.activeLines} active · {currentSelectedStationInfo.completedCount} bumped · {currentSelectedStationInfo.avgTime}m avg</span>
+          </div>
+          {selectedStationPendingItems.length === 0 ? (
+            <p className="text-sm" style={{ color: 'var(--c-sub)' }}>Nothing waiting at this station.</p>
+          ) : (
+            <div className="grid gap-x-6" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))' }}>
+              {selectedStationPendingItems.map((it, i) => (
+                <div key={i} className="flex gap-3 py-2 border-b text-[15px]" style={{ borderColor: 'var(--c-line)' }}>
+                  <span className="font-extrabold w-7">{it.quantity}</span>
+                  <span className="font-semibold">{it.name}</span>
                 </div>
               ))}
             </div>
-          </div>
+          )}
         </div>
+      )}
 
-      </div>
-
-      {/* CONTINUOUS AREA RUSH TIMELINE & LIVE STATION HEALTH DECK */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        
-        {/* Timeline Area Chart */}
-        <div className={`lg:col-span-7 border p-5 rounded-2xl shadow-md flex flex-col h-[380px] ${t.card}`}>
-          <div className="flex justify-between items-center mb-4 border-b border-stone-800 pb-3">
-            <h3 className="text-xs font-tech font-black uppercase tracking-widest text-white flex items-center gap-1.5">
-              <Activity className="h-4 w-4 text-brand-orange animate-pulse" />
-              Hourly Rush Timeline Volume & Prep Latency
-            </h3>
-            <span className="text-[10px] font-mono text-stone-400 font-bold uppercase">
-              Operational Heat Map
-            </span>
-          </div>
-
-          <div className="flex-1 w-full min-h-0 text-[10px] font-mono">
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)] gap-3">
+        <div className="rounded-xl border p-4 flex flex-col min-h-[220px]" style={card} id="dashboard-hourly">
+          <h2 className="text-lg font-bold">Hourly rush and cook time</h2>
+          <div className="flex-1 min-h-[150px] mt-2 text-xs">
             <ResponsiveContainer width="100%" height="100%">
-              <LineChart
-                data={hourlyTicketData}
-                margin={{ top: 10, right: 10, left: -20, bottom: 5 }}
-              >
-                <CartesianGrid strokeDasharray="3 3" stroke={t.chartGrid} />
-                <XAxis dataKey="hour" stroke={t.chartLabel} fontSize={10} tickLine={false} />
-                <YAxis yAxisId="left" stroke={t.chartLabel} fontSize={10} tickLine={false} label={{ value: 'Slips Submitted', angle: -90, position: 'insideLeft', offset: 10, fill: t.chartLabel }} />
-                <YAxis yAxisId="right" orientation="right" stroke={t.chartLabel} fontSize={10} tickLine={false} label={{ value: 'Latency (mins)', angle: 90, position: 'insideRight', offset: 10, fill: t.chartLabel }} />
-                <Tooltip
-                  contentStyle={{
-                    backgroundColor: '#1c1917',
-                    border: '1px solid #44403c',
-                    borderRadius: '12px',
-                    color: '#ffffff',
-                    fontFamily: 'monospace',
-                    fontSize: '11px',
-                  }}
-                />
-                <Legend verticalAlign="top" height={32} iconType="circle" iconSize={8} />
-                <Line yAxisId="left" type="monotone" dataKey="tickets" stroke="#ea580c" strokeWidth={3.5} dot={{ r: 5, strokeWidth: 1.5, fill: '#ea580c' }} name="Ticket Velocity" />
-                <Line yAxisId="right" type="monotone" dataKey="latency" stroke="#2563eb" strokeWidth={2.5} strokeDasharray="4 4" dot={{ r: 4, fill: '#2563eb' }} name="Avg Cook Latency (mins)" />
-              </LineChart>
+              <BarChart data={hourlyTicketData} margin={{ top: 10, right: 0, left: 0, bottom: 0 }}>
+                <XAxis dataKey="hour" stroke="none" tick={{ fill: dark ? '#A3A3A3' : '#5C5C5C', fontSize: 12 }} tickLine={false} tickFormatter={(h: string) => h.replace(' AM', 'am').replace(' PM', 'pm')} />
+                <YAxis hide />
+                <Tooltip contentStyle={tooltipStyle} cursor={{ fill: dark ? '#262626' : '#F0F0F0' }} formatter={(v: any, name: any) => [v, name === 'tickets' ? 'Tickets' : name]} />
+                <Bar dataKey="tickets" fill={soft} radius={[3, 3, 0, 0]} />
+              </BarChart>
             </ResponsiveContainer>
           </div>
         </div>
 
-        {/* Live Station Health and Detailed Drilldown panel */}
-        <div className={`lg:col-span-5 border p-5 rounded-2xl shadow-md flex flex-col h-[380px] overflow-hidden ${t.card}`}>
-          <div className="flex justify-between items-center mb-4 border-b border-stone-800 pb-3">
-            <h3 className="text-xs font-tech font-black uppercase tracking-widest text-white flex items-center gap-1.5">
-              <Printer className="h-4 w-4 text-stone-400 animate-spin" style={{ animationDuration: '4s' }} />
-              Cook Station Diagnostics
-            </h3>
-            <span className="text-[9px] font-mono bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 px-2 py-0.5 rounded font-black uppercase">
-              Online Telemetry
-            </span>
-          </div>
-
-          <div className="flex-1 overflow-y-auto space-y-2.5 pr-1" id="dashboard-stations-drilldown-list">
-            {stationPerformanceSummary.map((station) => {
-              const isSelected = selectedStationId === station.id;
-              return (
-                <button 
-                  key={station.id} 
-                  onClick={() => setSelectedStationId(isSelected ? 'all' : station.id)}
-                  className={`w-full text-left p-3 border rounded-xl flex items-center justify-between shadow-xs transition-all cursor-pointer ${
-                    isSelected 
-                      ? 'bg-brand-orange/10 border-brand-orange shadow-md scale-[1.01]' 
-                      : 'bg-stone-950/40 border-stone-800/80 hover:bg-stone-900/60'
-                  }`}
-                >
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-1.5">
-                      <span className={`w-2.5 h-2.5 rounded-full ${
-                        station.status === 'high-load' 
-                          ? 'bg-rose-500 animate-pulse' 
-                          : station.status === 'active' 
-                          ? 'bg-amber-500' 
-                          : 'bg-emerald-500'
-                      }`} />
-                      <h4 className="text-xs font-tech font-black text-white uppercase tracking-wider">
-                        {station.name}
-                      </h4>
-                    </div>
-                    <div className="flex gap-2 text-[10px] font-mono text-stone-400 font-bold uppercase">
-                      <span>Active Prep: <strong className="text-white font-black">{station.activeLines}</strong></span>
-                      <span>•</span>
-                      <span>Total Bumped: <strong className="text-white font-black">{station.completedCount}</strong></span>
-                    </div>
-                  </div>
-
-                  <div className="text-right">
-                    <div className="text-xs font-tech font-black text-white">
-                      {station.avgTime}m avg
-                    </div>
-                    <span className={`text-[8px] font-mono px-1.5 py-0.5 rounded border font-black uppercase ${
-                      station.status === 'high-load'
-                        ? 'bg-rose-500/15 border-rose-500/30 text-rose-400'
-                        : station.status === 'active'
-                        ? 'bg-amber-500/15 border-amber-500/30 text-amber-400'
-                        : 'bg-emerald-500/15 border-emerald-500/30 text-emerald-400'
-                    }`}>
-                      {station.status === 'high-load' ? 'Critical Load' : station.status === 'active' ? 'Active Line' : 'Line Clear'}
-                    </span>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-          
-          <div className="pt-3 border-t border-stone-800 flex items-center justify-between text-[10px] text-stone-400 font-mono font-bold uppercase">
-            <span>SLA Standard: Under 12 mins</span>
-            <span className="flex items-center text-brand-orange">
-              Interact to zoom <ChevronRight className="h-3 w-3" />
-            </span>
-          </div>
+        <div className="rounded-xl border p-4" style={card} id="dashboard-categories">
+          <h2 className="text-lg font-bold mb-2">Tickets by category (all day)</h2>
+          {categorySplitData.map(c => (
+            <div key={c.name} className="flex justify-between py-2 border-b text-[15px]" style={{ borderColor: 'var(--c-line)' }}>
+              <span>{c.name}</span>
+              <span className="font-bold">{c.value}</span>
+            </div>
+          ))}
         </div>
-
       </div>
 
-      {/* DRILLDOWN DETAIL STATION SECTION (ZOOM MODE) */}
-      {currentSelectedStationInfo && (
-        <div className={`p-6 border rounded-2xl shadow-xl transition-all ${t.card}`} id="station-deep-inspect-panel">
-          <div className="flex flex-col md:flex-row justify-between items-start md:items-center border-b border-stone-800 pb-4 mb-4 gap-4">
-            <div>
-              <span className="text-[9px] font-mono font-black bg-brand-orange/20 text-brand-orange px-2 py-0.5 rounded uppercase tracking-widest">
-                Line Inspector Enabled
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+        <div className="rounded-xl border p-4" style={card} id="dashboard-stations">
+          <h2 className="text-lg font-bold mb-1">Stations</h2>
+          {stationPerformanceSummary.map(st => (
+            <button key={st.id} type="button" onClick={() => setSelectedStationId(selectedStationId === st.id ? 'all' : st.id)} className="w-full flex flex-wrap items-center gap-x-3 gap-y-1 py-2 border-b text-left cursor-pointer" style={{ borderColor: 'var(--c-line)' }} id={`dash-station-row-${st.id}`}>
+              <span className="text-[15px] font-bold flex-1 min-w-[120px]">{st.name}</span>
+              <span className="text-[15px]" style={{ color: 'var(--c-sub)' }}>{st.activeLines} active · {st.completedCount} bumped · {st.avgTime}m avg</span>
+              <span className="text-[11px] font-bold px-2 py-[3px] rounded-full"
+                style={st.status === 'high-load' ? { background: 'var(--c-bad-bg)', color: 'var(--c-bad)' } : st.status === 'active' ? { background: '#FBE7B5', color: '#5C4100' } : { background: 'var(--c-chip)', color: 'var(--c-sub)' }}>
+                {st.status === 'high-load' ? 'Busy' : st.status === 'active' ? 'Active' : 'Quiet'}
               </span>
-              <h3 className="text-base font-tech font-black text-white uppercase tracking-wider mt-1.5 flex items-center gap-2">
-                <span className="w-3 h-3 bg-brand-orange rounded-full animate-ping" />
-                Live Feed Zoom: {currentSelectedStationInfo.name}
-              </h3>
-            </div>
-            
-            <button
-              onClick={() => setSelectedStationId('all')}
-              className="px-3.5 py-2 bg-stone-800 hover:bg-stone-700 text-stone-300 font-mono text-xs font-black rounded-lg uppercase tracking-wider transition-all border border-stone-700 cursor-pointer active:scale-95"
-            >
-              Close Ledger Swapper [X]
             </button>
-          </div>
-
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            
-            {/* Left Box: Aggregated ingredient/prep counts (4 columns) */}
-            <div className="lg:col-span-4 bg-stone-950/40 p-4 rounded-xl border border-stone-800 flex flex-col justify-between">
-              <div>
-                <h4 className="text-xs font-tech font-black text-stone-400 uppercase tracking-widest border-b border-stone-800 pb-2 mb-3">
-                  All-Day Aggregate Prep Prep (Batching)
-                </h4>
-                
-                {selectedStationPendingItems.length === 0 ? (
-                  <div className="text-stone-500 font-mono text-xs text-center py-10">
-                    No pending items at this line right now. Ready for next tickets.
-                  </div>
-                ) : (
-                  <div className="space-y-2">
-                    {selectedStationPendingItems.map((item, idx) => (
-                      <div 
-                        key={idx} 
-                        className="flex items-center justify-between p-2 bg-stone-900 border border-stone-800 rounded-lg font-mono text-xs"
-                      >
-                        <div className="flex items-center gap-2">
-                          <span className="text-sm font-black text-brand-orange leading-none">{item.quantity}x</span>
-                          <span className="font-tech font-bold text-white uppercase">{item.name}</span>
-                        </div>
-                        {item.modifiers.length > 0 && (
-                          <span className="text-[8px] bg-amber-500/10 text-amber-400 px-1.5 py-0.5 rounded font-black border border-amber-500/20 uppercase">
-                            Customised ({item.modifiers.length})
-                          </span>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              <div className="mt-4 pt-3 border-t border-stone-800 text-[10px] text-stone-500 font-mono font-medium">
-                Allows line cooks to batch preparation of identical items across independent order slips.
-              </div>
-            </div>
-
-            {/* Right Box: Live order tickets queue targeting this station (8 columns) */}
-            <div className="lg:col-span-8 bg-stone-950/40 p-4 rounded-xl border border-stone-800">
-              <h4 className="text-xs font-tech font-black text-stone-400 uppercase tracking-widest border-b border-stone-800 pb-2 mb-3">
-                Current Kitchen Slips Queue at this Station
-              </h4>
-
-              {filteredOrdersList.filter(o => o.status !== 'completed' && o.items.some(i => i.stationId === selectedStationId)).length === 0 ? (
-                <div className="text-stone-500 font-mono text-xs text-center py-12">
-                  No active orders with items waiting for this station. Keep up the high speed!
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 max-h-[220px] overflow-y-auto pr-1">
-                  {filteredOrdersList
-                    .filter(o => o.status !== 'completed' && o.items.some(i => i.stationId === selectedStationId))
-                    .map((order) => {
-                      const relevantItems = order.items.filter(i => i.stationId === selectedStationId);
-                      const elapsedMins = Math.floor((new Date().getTime() - new Date(order.createdAt).getTime()) / 60000);
-                      const isHighAge = elapsedMins >= 10;
-                      
-                      return (
-                        <div 
-                          key={order.id} 
-                          className={`p-3 bg-stone-900 rounded-xl border text-xs font-mono flex flex-col justify-between ${
-                            isHighAge ? 'border-rose-500/50 bg-rose-950/10' : 'border-stone-800'
-                          }`}
-                        >
-                          <div>
-                            <div className="flex justify-between items-start border-b border-stone-800 pb-1.5 mb-2">
-                              <div>
-                                <span className="font-tech font-black text-white uppercase text-xs truncate max-w-[120px] block">
-                                  {order.customerName}
-                                </span>
-                                <span className="text-[9px] text-stone-500 font-bold block">
-                                  {orderLabel(order).toUpperCase()} • T{order.tableNumber || 'Takeaway'}
-                                </span>
-                              </div>
-                              <span className={`text-[9px] px-1.5 py-0.5 rounded font-black uppercase ${
-                                isHighAge ? 'bg-rose-500/20 text-rose-400' : 'bg-stone-800 text-stone-400'
-                              }`}>
-                                {elapsedMins}m Age
-                              </span>
-                            </div>
-
-                            <div className="space-y-1">
-                              {relevantItems.map((itm) => (
-                                <div key={itm.id} className="flex justify-between items-center text-[11px]">
-                                  <span className="text-stone-300 font-semibold uppercase">
-                                    {itm.quantity}x {itm.name}
-                                  </span>
-                                  <span className={`text-[9px] font-black uppercase ${
-                                    itm.status === 'completed' ? 'text-emerald-400' : 'text-amber-400'
-                                  }`}>
-                                    {itm.status}
-                                  </span>
-                                </div>
-                              ))}
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })}
-                </div>
-              )}
-            </div>
-
-          </div>
-        </div>
-      )}
-
-      {/* FILTERED ORDERS LIST PREVIEW PANEL */}
-      <div className={`p-6 border rounded-2xl shadow-md ${t.card}`} id="dashboard-ticket-preview-panel">
-        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center border-b border-stone-800 pb-3 mb-4 gap-3">
-          <div>
-            <h3 className="text-xs font-tech font-black uppercase tracking-widest text-white flex items-center gap-1.5">
-              <Printer className="h-4 w-4 text-stone-500" />
-              Live Ledger Slip Registry
-            </h3>
-            <p className="text-[10px] text-stone-400 font-mono mt-0.5">
-              Showing {filteredOrdersList.length} of {orders.length} total orders. Tap KPI tiles above to filter this ledger list.
-            </p>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <span className="text-[10px] font-mono text-stone-500 font-bold uppercase">
-              Filter Active:
-            </span>
-            <span className="text-[10px] font-mono font-black bg-stone-800 text-white px-2.5 py-1 rounded border border-stone-700 uppercase">
-              {activeKpiFilter === 'all' ? 'All Slips' : activeKpiFilter.toUpperCase()}
-            </span>
-          </div>
+          ))}
         </div>
 
-        {filteredOrdersList.length === 0 ? (
-          <div className="text-stone-500 text-center py-10 font-mono text-xs">
-            No orders match the selected filters.
+        <div className="rounded-xl border p-4" style={card} id="dashboard-ticket-preview-panel">
+          <div className="flex flex-wrap justify-between items-baseline gap-2 mb-1">
+            <h2 className="text-lg font-bold">Order ledger</h2>
+            <span className="text-[13px]" style={{ color: 'var(--c-sub)' }}>Filter: {kpiLabel[activeKpiFilter]}{selectedStationId !== 'all' ? ` · ${stations.find(s => s.id === selectedStationId)?.name || ''}` : ''} · tap a tile above</span>
           </div>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4" id="dashboard-ledger-list">
-            {filteredOrdersList.slice(0, 12).map((order) => {
-              const elapsedMins = Math.floor((new Date().getTime() - new Date(order.createdAt).getTime()) / 60000);
-              const isCompleted = order.status === 'completed';
-              
-              return (
-                <div 
-                  key={order.id} 
-                  className={`p-4 bg-stone-900/50 border rounded-xl flex flex-col justify-between h-[180px] font-mono text-xs ${
-                    order.status === 'completed'
-                      ? 'border-stone-850 opacity-70'
-                      : elapsedMins >= 10
-                      ? 'border-rose-500/50 bg-rose-950/10'
-                      : 'border-stone-800'
-                  }`}
-                >
-                  <div>
-                    <div className="flex justify-between items-start border-b border-stone-800 pb-2 mb-2">
-                      <div>
-                        <h4 className="font-tech font-black text-white uppercase text-xs truncate max-w-[120px]">
-                          {order.customerName}
-                        </h4>
-                        <span className="text-[9px] text-stone-500 font-bold block">
-                          {orderLabel(order).toUpperCase()} • {order.source}
-                        </span>
-                      </div>
-                      
-                      <span className={`text-[8px] font-black px-1.5 py-0.5 rounded uppercase ${
-                        isCompleted 
-                          ? 'bg-stone-800 text-stone-400 border border-stone-700' 
-                          : elapsedMins >= 10
-                          ? 'bg-rose-500/20 text-rose-400 border border-rose-500/30'
-                          : 'bg-indigo-500/20 text-indigo-400 border border-indigo-500/30'
-                      }`}>
-                        {isCompleted ? 'Done' : `${elapsedMins}m age`}
-                      </span>
-                    </div>
-
-                    <div className="space-y-1 max-h-[70px] overflow-y-auto pr-1">
-                      {order.items.map((itm) => (
-                        <div key={itm.id} className="flex justify-between items-center text-[10px]">
-                          <span className="text-stone-300 truncate max-w-[150px] uppercase">
-                            {itm.quantity}x {itm.name}
-                          </span>
-                          <span className={`text-[8px] px-1 rounded uppercase ${
-                            itm.status === 'completed' ? 'text-emerald-400 bg-emerald-500/10' : 'text-amber-400 bg-amber-500/10'
-                          }`}>
-                            {itm.status.slice(0, 4)}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
+          {filteredOrdersList.length === 0 ? (
+            <p className="text-sm py-6" style={{ color: 'var(--c-sub)' }}>No orders match the selected filters.</p>
+          ) : (
+            <div id="dashboard-ledger-list" className="max-h-[360px] overflow-y-auto">
+              {filteredOrdersList.slice(0, 12).map(order => {
+                const elapsedMins = Math.floor((new Date().getTime() - new Date(order.createdAt).getTime()) / 60000);
+                const isCompleted = order.status === 'completed';
+                return (
+                  <div key={order.id} className="grid grid-cols-[auto_minmax(0,0.7fr)_minmax(0,1.6fr)_auto] gap-3 items-baseline py-2 border-b text-[15px]" style={{ borderColor: 'var(--c-line)' }}>
+                    <span className="font-bold">{orderLabel(order)}</span>
+                    <span className="truncate">{order.customerName}</span>
+                    <span className="truncate" style={{ color: 'var(--c-sub)' }}>{order.items.map(i => `${i.quantity}x ${i.name}`).join(', ')}</span>
+                    <span className="font-semibold" style={{ color: !isCompleted && elapsedMins >= 10 ? 'var(--c-bad)' : undefined }}>{isCompleted ? 'Done' : `${elapsedMins}m`}</span>
                   </div>
-
-                  <div className="pt-2 border-t border-stone-800 flex justify-between items-center text-[9px] text-stone-500 font-bold uppercase">
-                    <span>T{order.tableNumber || 'Takeaway'}</span>
-                    <span>{new Date(order.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
+                );
+              })}
+            </div>
+          )}
+          <p className="text-xs mt-2" style={{ color: 'var(--c-sub)' }}>Showing {Math.min(12, filteredOrdersList.length)} of {filteredOrdersList.length} matching ({orders.length} total)</p>
+        </div>
       </div>
-
     </div>
   );
 };
