@@ -1385,6 +1385,7 @@ export default function App() {
       if ((st.printerId || '') !== (old.st.printerId || '')) body.printerId = st.printerId || null;
       if (!!st.labelPrintingEnabled !== !!old.st.labelPrintingEnabled) body.labelPrintingEnabled = !!st.labelPrintingEnabled;
       if ((st.showOtherStationItems !== false) !== (old.st.showOtherStationItems !== false)) body.showOtherStationItems = st.showOtherStationItems !== false;
+      if ((st.independentBumping !== false) !== (old.st.independentBumping !== false)) body.independentBumping = st.independentBumping !== false;
       if (i !== old.i) body.displayOrder = i;
       if (Object.keys(body).length) jobs.push(api.updateStation(st.id, body));
     });
@@ -2329,6 +2330,21 @@ export default function App() {
                       await loadLiveData(false);
                       return `Cleared ${r.cleared} order(s). ${r.printsCancelled} queued print(s) cancelled. Nothing was printed.`;
                     } catch (err) { throw new Error(liveErrorMessage(err)); }
+                  } : undefined}
+                  stationMenu={BACKEND_CONFIGURED ? {
+                    // Category stations save first, then any single items, so the server compares each
+                    // item with its category's new stations (an item that matches follows its category again).
+                    onSave: async (routing: Record<string, string | string[]>, items: { id: string; stationIds: string[] }[]) => {
+                      try {
+                        await api.updateConfig({ categoryRouting: routing });
+                        for (const it of items) await api.setItemStations(it.id, it.stationIds);
+                        await loadLiveData(false);
+                        return 'Saved.';
+                      } catch (err) {
+                        await loadLiveData(false).catch(() => {});
+                        throw new Error(liveErrorMessage(err));
+                      }
+                    },
                   } : undefined}
                   itemRouting={BACKEND_CONFIGURED ? {
                     onPreview: async (text: string) => {

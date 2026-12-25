@@ -22,6 +22,7 @@ export interface KDSStation {
   isDocketHandlingStation?: boolean;
   alertMinutes?: number; // live: make-time alert limit (0 = off)
   showOtherStationItems?: boolean; // On (default): tickets also show other stations' items for context. Off: only this station's own items and orders. Packing & Pass always sees everything.
+  independentBumping?: boolean; // On (default): a bump clears only this station's copy of a shared item. Off: it also clears it on other stations that have this off.
 }
 
 export interface OrderItem {
@@ -91,7 +92,7 @@ export interface AuditLog {
 
 export interface KDSConfig {
   stations: KDSStation[];
-  categoryRouting: Record<string, string>; // category -> stationId
+  categoryRouting: Record<string, string | string[]>; // category -> stationId, or several stationIds
   displayOrder: string[]; // stationIds order
   undoGracePeriodSeconds: 0 | 3 | 5 | 10; // 5-Second Undo Grace Period
   fadeEmptyStationOrders: boolean; // Empty-station order display
@@ -118,3 +119,16 @@ export const orderLabel = (o: { id: string; displayId?: string }): string => o.d
 /** Packing & Pass: the server's flag on live data, the 'st-packing' id on demo data. */
 export const isPackingStationObj = (st?: { id: string; isPackingStation?: boolean } | null): boolean =>
   !!st && (st.isPackingStation === true || st.id === 'st-packing');
+
+/** The station(s) a category goes to (older settings hold one id; a category can now go to several). */
+export function categoryStationIds(routing: Record<string, string | string[]> | undefined, category: string): string[] {
+  const v = routing ? routing[category] : '';
+  const list = Array.isArray(v) ? v : v ? [v] : [];
+  return [...new Set(list.filter(Boolean))];
+}
+
+/** One id stays a string, several become a list, none is "" (the shape the server stores). */
+export function routingValue(ids: string[]): string | string[] {
+  const list = [...new Set(ids.filter(Boolean))];
+  return list.length > 1 ? list : list[0] || '';
+}

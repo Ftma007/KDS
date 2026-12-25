@@ -1,6 +1,6 @@
 import React from 'react';
-import { KDSConfig, KDSStation, Printer, MenuItem, isPackingStationObj } from '../types';
-import { Settings, Save, AlertTriangle, Plus, Trash2, Printer as PrinterIcon, RefreshCw, Eye } from 'lucide-react';
+import { KDSConfig, KDSStation, Printer, MenuItem, isPackingStationObj, categoryStationIds, routingValue } from '../types';
+import { Settings, Save, AlertTriangle, Plus, Trash2, Printer as PrinterIcon, RefreshCw, Eye, Link2, ListChecks, ChevronDown, ChevronRight } from 'lucide-react';
 
 interface AdminConfigProps {
   config: KDSConfig;
@@ -23,6 +23,9 @@ interface AdminConfigProps {
     onDisconnect: () => void;
     onSetLocation: (id: string) => void;
   }; // live only
+  stationMenu?: {
+    onSave: (routing: Record<string, string | string[]>, items: { id: string; stationIds: string[] }[]) => Promise<string>;
+  }; // live only: what each station shows (categories and single items)
   itemRouting?: {
     onPreview: (text: string) => Promise<{ name: string; stationId: string | null; stationName: string | null; matched: string[]; unknownItems: string[] }[]>;
     onApply: (text: string, createMissingStations: boolean) => Promise<string>;
@@ -75,6 +78,7 @@ export const AdminConfig: React.FC<AdminConfigProps> = ({
   onVenueNameSave,
   square,
   itemRouting,
+  stationMenu,
   allowDeleteStations,
   onClearActiveOrders,
   liveExtras,
@@ -82,7 +86,11 @@ export const AdminConfig: React.FC<AdminConfigProps> = ({
   onPrinterDelete,
 }) => {
   const [stations, setStations] = React.useState<KDSStation[]>(config.stations);
-  const [routing, setRouting] = React.useState<Record<string, string>>(config.categoryRouting);
+  const [routing, setRouting] = React.useState<Record<string, string | string[]>>(config.categoryRouting);
+  const [menuStationId, setMenuStationId] = React.useState<string>('');
+  const [openCategories, setOpenCategories] = React.useState<Record<string, boolean>>({});
+  const [menuBusy, setMenuBusy] = React.useState(false);
+  const [menuMessage, setMenuMessage] = React.useState<string | null>(null);
   const [venueNameDraft, setVenueNameDraft] = React.useState<string>(venueName || '');
   const [irText, setIrText] = React.useState('');
   const [clearBusy, setClearBusy] = React.useState(false);
@@ -139,11 +147,12 @@ export const AdminConfig: React.FC<AdminConfigProps> = ({
     });
   };
 
-  const handleRoutingChange = (category: string, stationId: string) => {
-    const updated = {
-      ...routing,
-      [category]: stationId,
-    };
+  // The stations an item goes to right now: its own item routing if it has one, otherwise its
+  // category's stations (read from the routing on screen, so it updates as boxes are ticked).
+  const itemStationIds = (item: MenuItem): string[] =>
+    item.hasItemRouting && item.stationIds ? item.stationIds : categoryStationIds(routing, item.category);
+
+  const saveRouting = (updated: Record<string, string | string[]>) => {
     setRouting(updated);
     onConfigChange({
       ...config,
@@ -153,6 +162,39 @@ export const AdminConfig: React.FC<AdminConfigProps> = ({
       undoGracePeriodSeconds: undoGracePeriod,
       fadeEmptyStationOrders,
     });
+  };
+
+  // Ticks or unticks a station for a whole category (a category can go to several stations).
+  // Single items of that category with their own routing follow the tick too, so the category
+  // box means "all of it". New items in a ticked category join that station automatically.
+  const toggleCategoryStation = async (category: string, stationId: string, turnOn?: boolean) => {
+    const current = categoryStationIds(routing, category);
+    const on = turnOn !== undefined ? turnOn : !current.includes(stationId);
+    const nextIds = on ? [...current, stationId] : current.filter(id => id !== stationId);
+    const updated = { ...routing, [category]: routingValue(nextIds) };
+    if (!stationMenu) { saveRouting(updated); return; }
+    const items = menuItems
+      .filter(m => m.category === category && m.hasItemRouting && m.stationIds)
+      .map(m => {
+        const ids = m.stationIds!.filter(id => id !== stationId);
+        return { id: m.id, stationIds: on ? [...ids, stationId] : ids };
+      });
+    setRouting(updated);
+    setMenuBusy(true); setMenuMessage(null);
+    try { setMenuMessage(await stationMenu.onSave(updated, items)); }
+    catch (e) { setMenuMessage(e instanceof Error ? e.message : 'Not saved.'); setRouting(config.categoryRouting); }
+    finally { setMenuBusy(false); }
+  };
+
+  // Ticks or unticks one item for a station (live only).
+  const toggleItemStation = async (item: MenuItem, stationId: string) => {
+    if (!stationMenu) return;
+    const current = itemStationIds(item);
+    const nextIds = current.includes(stationId) ? current.filter(id => id !== stationId) : [...current, stationId];
+    setMenuBusy(true); setMenuMessage(null);
+    try { setMenuMessage(await stationMenu.onSave(routing, [{ id: item.id, stationIds: nextIds }])); }
+    catch (e) { setMenuMessage(e instanceof Error ? e.message : 'Not saved.'); }
+    finally { setMenuBusy(false); }
   };
 
   // Add a station: as many as the venue needs. New stations go just before Packing &
@@ -173,6 +215,7 @@ export const AdminConfig: React.FC<AdminConfigProps> = ({
       printerId: '',
       labelPrintingEnabled: false,
       showOtherStationItems: true,
+      independentBumping: true,
     };
     const packIdx = stations.findIndex(s => isPackingStationObj(s));
     const updatedStations = packIdx >= 0
@@ -680,6 +723,65 @@ export const AdminConfig: React.FC<AdminConfigProps> = ({
                     </div>
                   );
                 })()}
+
+                {/* Per-Station: independent bumping (like Lightspeed's "Device independent bumping") */}
+                {!isPackingStationObj(st) && (() => {
+                  const independent = st.independentBumping !== false;
+                  return (
+                    <div className="pt-2 border-t border-stone-200/80 flex items-center justify-between gap-3">
+                      <div>
+                        <div className="flex items-center gap-1.5">
+                          <Link2 className="h-3.5 w-3.5 text-stone-600" />
+                          <span className="text-[11px] font-tech font-bold text-stone-800 uppercase tracking-wide">
+                            Independent Bumping:
+                          </span>
+                          <span className={`text-[9px] font-mono font-black px-1.5 py-0.2 rounded border uppercase ${
+                            independent
+                              ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                              : 'bg-stone-100 text-stone-600 border-stone-300'
+                          }`}>
+                            {independent ? 'ON' : 'OFF'}
+                          </span>
+                        </div>
+                        <p className="text-[10px] text-stone-500 font-mono mt-0.5">
+                          {independent
+                            ? 'A bump here clears only this station\'s copy of an item shared with other stations.'
+                            : 'A bump here also clears a shared item on the other stations that have this off.'}
+                        </p>
+                      </div>
+
+                      <button
+                        type="button"
+                        id={`btn-toggle-independent-${st.id}`}
+                        onClick={() => {
+                          const updated = !independent;
+                          const updatedStations = stations.map(s => s.id === st.id ? { ...s, independentBumping: updated } : s);
+                          setStations(updatedStations);
+                          onConfigChange({
+                            ...config,
+                            stations: updatedStations,
+                            categoryRouting: routing,
+                            displayOrder: updatedStations.map(s => s.id),
+                            undoGracePeriodSeconds: undoGracePeriod,
+                            fadeEmptyStationOrders,
+                          });
+                          setSuccessMessage(`${st.name}: Independent bumping set to ${updated ? 'ON' : 'OFF'}`);
+                          setTimeout(() => setSuccessMessage(null), 2500);
+                        }}
+                        className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-hidden ${
+                          independent ? 'bg-emerald-600' : 'bg-stone-300'
+                        }`}
+                        title={`Toggle independent bumping for ${st.name}`}
+                      >
+                        <span
+                          className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-md ring-0 transition duration-200 ease-in-out ${
+                            independent ? 'translate-x-5' : 'translate-x-0'
+                          }`}
+                        />
+                      </button>
+                    </div>
+                  );
+                })()}
               </div>
             ))}
           </div>
@@ -745,27 +847,41 @@ export const AdminConfig: React.FC<AdminConfigProps> = ({
             </p>
 
             <div className="space-y-2 border-t border-stone-150 pt-3">
-              {Object.keys(routing).map((category) => (
-                <div key={category} className="flex justify-between items-center bg-stone-50/50 p-3 rounded-xl border border-stone-200 shadow-xs">
-                  <span className="text-xs font-extrabold text-stone-800 capitalize font-display">
-                    {category === 'pizza' ? 'Woodfired Pizza' : category === 'kitchen' ? 'Kitchen Grill & Mains' : category === 'drinks' ? 'Drinks Bar' : category === 'desserts' ? 'Sweet Desserts' : `${category.replace('_', ' ')}`}
-                  </span>
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-[10px] font-mono text-stone-400 font-bold">Maps To:</span>
-                    <select
-                      id={`select-route-category-${category}`}
-                      value={routing[category]}
-                      onChange={(e) => handleRoutingChange(category, e.target.value)}
-                      className="bg-white border border-stone-200 text-xs rounded-lg px-2.5 py-1 text-stone-700 focus:outline-hidden focus:border-brand-orange font-semibold"
-                    >
-                      {routing[category] === '' && <option value="">Not set</option>}
-                      {stations.map(st => (
-                        <option key={st.id} value={st.id}>{st.name}</option>
-                      ))}
-                    </select>
+              {Object.keys(routing).map((category) => {
+                const routed = categoryStationIds(routing, category);
+                return (
+                <div key={category} id={`select-route-category-${category}`} className="bg-stone-50/50 p-3 rounded-xl border border-stone-200 shadow-xs space-y-2">
+                  <div className="flex justify-between items-center gap-2">
+                    <span className="text-xs font-extrabold text-stone-800 capitalize font-display">
+                      {category === 'pizza' ? 'Woodfired Pizza' : category === 'kitchen' ? 'Kitchen Grill & Mains' : category === 'drinks' ? 'Drinks Bar' : category === 'desserts' ? 'Sweet Desserts' : `${category.replace('_', ' ')}`}
+                    </span>
+                    <span className="text-[10px] font-mono text-stone-400 font-bold">
+                      {routed.length === 0 ? 'Not set' : routed.length === 1 ? 'Goes to 1 station' : `Goes to ${routed.length} stations`}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {stations.map(st => {
+                      const on = routed.includes(st.id);
+                      return (
+                        <button
+                          key={st.id}
+                          type="button"
+                          id={`chip-route-${category}-${st.id}`}
+                          aria-pressed={on}
+                          disabled={menuBusy}
+                          onClick={() => toggleCategoryStation(category, st.id)}
+                          className={`text-[11px] font-semibold px-2.5 py-1 rounded-lg border transition-colors cursor-pointer disabled:opacity-60 ${
+                            on ? 'bg-stone-900 text-white border-stone-900' : 'bg-white text-stone-600 border-stone-200 hover:border-stone-400'
+                          }`}
+                        >
+                          {st.name}
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
 
             {/* Form to Add New Category */}
@@ -810,6 +926,91 @@ export const AdminConfig: React.FC<AdminConfigProps> = ({
               </span>
             </p>
           </div>
+
+          {/* What each station shows: categories and single items (like the Lightspeed filter) */}
+          {(() => {
+            const choices = stations.filter(st => !isPackingStationObj(st));
+            const sid = choices.some(st => st.id === menuStationId) ? menuStationId : choices[0]?.id || '';
+            const categories = Object.keys(routing);
+            if (!sid || categories.length === 0) return null;
+            return (
+              <div className="bg-white border border-stone-200 rounded-xl p-5 space-y-4 shadow-sm" id="station-menu-card">
+                <h3 className="text-sm font-display font-bold text-stone-850 flex items-center gap-2 uppercase tracking-wide">
+                  <ListChecks className="h-4 w-4 text-indigo-600" />
+                  What Each Station Shows
+                </h3>
+                <p className="text-xs text-stone-500 leading-relaxed">
+                  Pick a station, then tick what it makes. A ticked category also takes new items added to it in Square.
+                  {stationMenu ? ' Open a category to tick or untick single items.' : ''} The same category or item can go to more than one station.
+                </p>
+                <select
+                  id="select-station-menu"
+                  value={sid}
+                  onChange={(e) => { setMenuStationId(e.target.value); setMenuMessage(null); }}
+                  className="w-full bg-white border border-stone-200 rounded-lg px-2.5 py-1.5 text-xs text-stone-700 focus:outline-hidden focus:border-brand-orange font-semibold"
+                >
+                  {choices.map(st => <option key={st.id} value={st.id}>{st.name}</option>)}
+                </select>
+                <div className="space-y-1.5 border-t border-stone-150 pt-3">
+                  {categories.map(category => {
+                    const items = menuItems.filter(m => m.category === category);
+                    const onCount = items.filter(m => itemStationIds(m).includes(sid)).length;
+                    // Fully ticked: the category goes to this station and so does every item in it.
+                    // Half-ticked: only some items. Clicking a box that is not fully ticked ticks it all.
+                    const catOn = categoryStationIds(routing, category).includes(sid);
+                    const allOn = catOn && onCount === items.length;
+                    const open = !!openCategories[category];
+                    return (
+                      <div key={category} className="rounded-lg border border-stone-200 bg-stone-50/50" id={`station-menu-category-${category}`}>
+                        <div className="flex items-center gap-2 px-3 py-2">
+                          <input
+                            type="checkbox"
+                            id={`chk-station-category-${category}`}
+                            checked={allOn}
+                            disabled={menuBusy}
+                            ref={(el) => { if (el) el.indeterminate = !allOn && onCount > 0; }}
+                            onChange={() => toggleCategoryStation(category, sid, !allOn)}
+                            className="h-4 w-4 cursor-pointer accent-stone-900"
+                          />
+                          <button
+                            type="button"
+                            id={`btn-open-station-category-${category}`}
+                            disabled={!stationMenu || items.length === 0}
+                            onClick={() => setOpenCategories(prev => ({ ...prev, [category]: !open }))}
+                            className="flex-1 flex items-center justify-between gap-2 text-left cursor-pointer disabled:cursor-default"
+                          >
+                            <span className="text-xs font-bold text-stone-800">{category}</span>
+                            <span className="flex items-center gap-1 text-[10px] font-mono text-stone-500">
+                              <span id={`station-category-count-${category}`}>{onCount} of {items.length}</span>
+                              {stationMenu && items.length > 0 && (open ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />)}
+                            </span>
+                          </button>
+                        </div>
+                        {stationMenu && open && (
+                          <div className="border-t border-stone-200 px-3 py-2 space-y-1">
+                            {items.map(m => (
+                              <label key={m.id} className="flex items-center gap-2 text-xs text-stone-700 cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  id={`chk-station-item-${m.id}`}
+                                  checked={itemStationIds(m).includes(sid)}
+                                  disabled={menuBusy}
+                                  onChange={() => toggleItemStation(m, sid)}
+                                  className="h-3.5 w-3.5 cursor-pointer accent-stone-900"
+                                />
+                                <span>{m.name}</span>
+                              </label>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+                {menuMessage && <p className="text-xs font-mono text-stone-700" id="station-menu-message">{menuMessage}</p>}
+              </div>
+            );
+          })()}
 
           {/* Printer Hardware Installer */}
           <div className="bg-white border border-stone-200 rounded-xl p-5 space-y-4 shadow-sm">

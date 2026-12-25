@@ -194,6 +194,8 @@ export const api = {
   menuRoutingPreview: (text: string) =>
     request<{ sections: { name: string; stationId: string | null; stationName: string | null; matched: string[]; unknownItems: string[] }[] }>(
       '/menu/routing/preview', { method: 'POST', body: { text }, auth: 'admin' }),
+  setItemStations: (itemId: string, stationIds: string[]) =>
+    request<{ item: any }>(`/menu/${itemId}/stations`, { method: 'PATCH', body: { stationIds }, auth: 'admin' }),
   menuRoutingApply: (text: string, createMissingStations: boolean) =>
     request<{ changed: number; createdStations: string[]; sections: { name: string; stationName: string; items: number; unknownItems: string[] }[]; skippedSections: string[] }>(
       '/menu/routing/apply', { method: 'POST', body: { text, createMissingStations }, auth: 'admin' }),
