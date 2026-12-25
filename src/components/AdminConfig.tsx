@@ -117,11 +117,9 @@ export const AdminConfig: React.FC<AdminConfigProps> = ({
   }, [config]);
 
   // New Category form states
-  const [newCategoryName, setNewCategoryName] = React.useState('');
   const [newStationName, setNewStationName] = React.useState('');
   const [newStationColor, setNewStationColor] = React.useState('orange');
   const [newStationError, setNewStationError] = React.useState<string | null>(null);
-  const [newCategoryStationId, setNewCategoryStationId] = React.useState(stations[0]?.id || 'st-kitchen');
 
   // New Printer form states
   const [newPrinterName, setNewPrinterName] = React.useState('');
@@ -234,30 +232,6 @@ export const AdminConfig: React.FC<AdminConfigProps> = ({
     setNewStationError(null);
     setSuccessMessage(`Station "${name}" added.`);
     setTimeout(() => setSuccessMessage(null), 2500);
-  };
-
-  const handleAddCategorySubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const catKey = newCategoryName.trim().toLowerCase().replace(/\s+/g, '_');
-    if (!catKey) return;
-
-    const targetStation = newCategoryStationId || stations[0]?.id || 'st-kitchen';
-    const updatedRouting = {
-      ...routing,
-      [catKey]: targetStation,
-    };
-    setRouting(updatedRouting);
-    onConfigChange({
-      ...config,
-      stations,
-      categoryRouting: updatedRouting,
-      displayOrder: stations.map(s => s.id),
-      undoGracePeriodSeconds: undoGracePeriod,
-      fadeEmptyStationOrders,
-    });
-    setNewCategoryName('');
-    setSuccessMessage(`New category "${newCategoryName.trim()}" added and routed to station!`);
-    setTimeout(() => setSuccessMessage(null), 3500);
   };
 
   const handleSave = () => {
@@ -884,41 +858,11 @@ export const AdminConfig: React.FC<AdminConfigProps> = ({
               })}
             </div>
 
-            {/* Form to Add New Category */}
-            <form onSubmit={handleAddCategorySubmit} className="space-y-3.5 border-t border-stone-150 pt-3">
-              <p className="text-[10px] font-mono text-stone-500 uppercase tracking-wider font-extrabold flex items-center gap-1.5">
-                <Plus className="h-3.5 w-3.5 text-brand-orange" /> Add New Category:
-              </p>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-                <input
-                  id="input-new-category-name"
-                  type="text"
-                  required
-                  placeholder="E.g., Appetizers, Sushi, Sides..."
-                  value={newCategoryName}
-                  onChange={(e) => setNewCategoryName(e.target.value)}
-                  className="bg-white border border-stone-200 rounded-lg px-2.5 py-1.5 text-stone-850 focus:outline-hidden focus:border-brand-orange font-medium"
-                />
-                <select
-                  id="select-new-category-station"
-                  value={newCategoryStationId}
-                  onChange={(e) => setNewCategoryStationId(e.target.value)}
-                  className="bg-white border border-stone-200 rounded-lg px-2.5 py-1.5 text-stone-700 focus:outline-hidden focus:border-brand-orange font-medium"
-                >
-                  {stations.map(st => (
-                    <option key={st.id} value={st.id}>Assign To: {st.name}</option>
-                  ))}
-                </select>
-              </div>
-              <button
-                id="btn-add-new-category"
-                type="submit"
-                className="w-full py-2 bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold rounded-lg flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-xs uppercase tracking-wider"
-              >
-                <Plus className="h-4 w-4" /> Add Category & Set Route
-              </button>
-            </form>
-            
+            {/* Categories come only from Square (the client asked for no manual add) */}
+            <p className="text-[11px] text-stone-500 border-t border-stone-150 pt-3">
+              Categories come from Square. Import menu adds new ones and removes any deleted in Square.
+            </p>
+
             <p className="text-[10px] font-mono text-amber-800 bg-amber-50 p-3 rounded-xl border border-amber-200/80 flex items-start gap-1.5 shadow-xs">
               <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-amber-600" />
               <span>
