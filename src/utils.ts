@@ -35,7 +35,7 @@ export function generateLabelPrintContent(order: Order, item: OrderItem): string
     : '';
 
   return `${border}
-       STICKY LABEL - COMPLETED
+       ITEM DOCKET
 ${border}
 ORDER ID : ${order.id}
 STATION  : ${item.stationId.toUpperCase()}
@@ -46,7 +46,7 @@ ${order.comboName ? `COMBO    : ${order.comboName}` : ''}
 ${divider}
 ITEM     : 1x ${item.name}
 ${modsText ? `MODIFIERS:\n${modsText}\n` : ''}${order.notes ? `* NOTES  : ${order.notes}\n` : ''}${divider}
-[ UNIT COMPLETED & BUMPED ]
+[ BUMPED AT PACKING & PASS ]
 ${border}`;
 }
 

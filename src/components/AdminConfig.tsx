@@ -278,14 +278,13 @@ export const AdminConfig: React.FC<AdminConfigProps> = ({
     ] },
     { name: 'KITCHEN', items: [
       { key: 'stations', label: 'Kitchen stations', blurb: 'Station names, printer, colour, label printing, other stations\u2019 items, independent bumping, and order on screen.' },
-      { key: 'category', label: 'Category routing', blurb: 'Which station or stations each Square category goes to.' },
-      { key: 'items', label: 'Item routing', blurb: 'What each station shows: tick categories, or open one to tick single items.' },
-      { key: 'timing', label: 'Timing & undo', blurb: 'How long a bump can be undone before stickers print and the customer screen updates.' },
+      { key: 'routing', label: 'Routing', blurb: 'Which stations each category goes to (new items added in Square follow their category), and single-item choices for each station. An item can go to more than one station. Packing & Pass always shows every item.' },
+      { key: 'timing', label: 'Timing & undo', blurb: 'How long a bump can be undone before anything prints and the customer screen updates.' },
       { key: 'empty', label: 'Empty orders', blurb: 'How orders with nothing for a station show on that station\u2019s screen.' },
       ...(onClearActiveOrders ? [{ key: 'orders', label: 'Current orders', blurb: 'Clear every order on the screens without printing anything.' }] : []),
     ] },
     { name: 'PRINTING', items: [
-      ...(liveExtras?.printing ? [{ key: 'printing', label: 'Printing', blurb: 'What prints when the kitchen bumps: the whole order docket, a sticker for every item, or both.' }] : []),
+      ...(liveExtras?.printing ? [{ key: 'printing', label: 'Printing', blurb: 'What the Packing & Pass printer prints when items are bumped there: each item\u2019s docket, the whole-order docket on the last item, or both.' }] : []),
       ...(printerSetup ? [{ key: 'printerconn', label: 'Printer connection', blurb: 'Where the Packing & Pass app prints: each printer\u2019s network address and paper.' }] : []),
       { key: 'printers', label: 'Printers', blurb: 'The printers this venue has, and which kind each one is.' },
     ] },
@@ -823,7 +822,7 @@ export const AdminConfig: React.FC<AdminConfigProps> = ({
         {/* Right Column: Menu Category Router & Printer Installer */}
         <div className="space-y-6 empty:hidden">
           {/* Menu Category Routing Table */}
-          <div hidden={!inSection('category')} id="category-routing-card" className="bg-white border border-stone-200 rounded-xl p-5 space-y-4 shadow-sm">
+          <div hidden={!inSection('routing')} id="category-routing-card" className="bg-white border border-stone-200 rounded-xl p-5 space-y-4 shadow-sm">
             <h3 className="text-sm font-display font-bold text-stone-850 flex items-center gap-2 uppercase tracking-wide">
               <RefreshCw className="h-4 w-4 text-indigo-600" />
               Category Routing Rules
@@ -890,7 +889,7 @@ export const AdminConfig: React.FC<AdminConfigProps> = ({
             const categories = Object.keys(routing);
             if (!sid || categories.length === 0) return null;
             return (
-              <div hidden={!inSection('items')} className="bg-white border border-stone-200 rounded-xl p-5 space-y-4 shadow-sm" id="station-menu-card">
+              <div hidden={!inSection('routing')} className="bg-white border border-stone-200 rounded-xl p-5 space-y-4 shadow-sm" id="station-menu-card">
                 <h3 className="text-sm font-display font-bold text-stone-850 flex items-center gap-2 uppercase tracking-wide">
                   <ListChecks className="h-4 w-4 text-indigo-600" />
                   What Each Station Shows
@@ -1261,11 +1260,11 @@ function LiveExtrasCards({ extras, section }: { extras: LiveExtras; section: str
 
       {extras.printing && (
         <div hidden={section !== 'printing'} className={card} id="printing-options-card">
-          <h3 className={h3}>When bumped</h3>
-          <p className="text-xs text-stone-600">What the Packing &amp; Pass printer prints as the kitchen bumps an order.</p>
+          <h3 className={h3}>When bumped at Packing &amp; Pass</h3>
+          <p className="text-xs text-stone-600">Printing happens only at Packing &amp; Pass, when items are bumped there. Kitchen bumps never print. The two options are independent: use either one, or both.</p>
           {([
-            ['wholeOrder', 'Whole order', 'Print the full order docket automatically once every item on the order is bumped. It prints once; Packing & Pass won\u2019t print it again when the order is finished.'],
-            ['everyItem', 'Every item', 'Print a sticker for each item as it\u2019s bumped. Off: no stickers at the bump (Reprint label still works).'],
+            ['wholeOrder', 'Whole order', 'The bump on the order\u2019s last item also prints the whole-order docket.'],
+            ['everyItem', 'Every item', 'Each item bumped at Packing & Pass prints its item docket (one per unit; a combo prints one docket when its last choice is bumped).'],
           ] as const).map(([key, label, help]) => (
             <label key={key} className="flex items-start gap-3 py-2.5 border-t border-stone-150 cursor-pointer">
               <input
@@ -1282,7 +1281,7 @@ function LiveExtrasCards({ extras, section }: { extras: LiveExtras; section: str
               </span>
             </label>
           ))}
-          <p className="text-xs text-stone-500">Printing only happens when Label Printing is On for Packing &amp; Pass (Kitchen stations).</p>
+          <p className="text-xs text-stone-500">Both need Label Printing On for Packing &amp; Pass (Kitchen stations). Reprint label and Reprint docket always work.</p>
           {msg.printing && <p className="text-xs font-mono text-stone-700">{msg.printing}</p>}
         </div>
       )}

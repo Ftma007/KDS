@@ -296,7 +296,7 @@ export default function App() {
   const loadLiveData = async (withOrders: boolean) => {
     const [st, cf, mn, pr] = await Promise.all([api.getStations(), api.getConfig(), api.getMenu(), api.getPrinters()]);
     setSyncStockToSquare(!!cf.config?.syncStockToSquare);
-    setPrintOpts({ everyItem: cf.config?.printItemLabelsOnBump !== false, wholeOrder: !!cf.config?.printDocketWhenAllBumped });
+    setPrintOpts({ everyItem: cf.config?.printItemOnPack !== false, wholeOrder: cf.config?.printOrderOnPack !== false });
     setAlertSettings({ enabled: !!cf.config?.alertsEnabled, emails: cf.config?.alertEmails || [], emailReady: !!(cf as any).emailReady,
       sender: { email: cf.config?.alertFromEmail || '', passwordSet: !!cf.config?.alertFromPasswordSet, host: cf.config?.alertSmtpHost || 'smtp.gmail.com', port: cf.config?.alertSmtpPort || 465 } });
     const stations = mapStations(st.stations);
@@ -449,7 +449,7 @@ export default function App() {
   const [squareStatus, setSquareStatus] = React.useState<SquareStatus | null>(null);
   const [syncStockToSquare, setSyncStockToSquare] = React.useState(false);
   // Printing "When bumped" options (live): Every item = stickers, Whole order = docket once all are bumped.
-  const [printOpts, setPrintOpts] = React.useState<{ everyItem: boolean; wholeOrder: boolean }>({ everyItem: true, wholeOrder: false });
+  const [printOpts, setPrintOpts] = React.useState<{ everyItem: boolean; wholeOrder: boolean }>({ everyItem: true, wholeOrder: true });
   const [alertSettings, setAlertSettings] = React.useState<{ enabled: boolean; emails: string[]; emailReady: boolean; sender: { email: string; passwordSet: boolean; host: string; port: number } }>({ enabled: false, emails: [], emailReady: false, sender: { email: '', passwordSet: false, host: 'smtp.gmail.com', port: 465 } });
   const [squareBusy, setSquareBusy] = React.useState(false);
   const [squareLink, setSquareLink] = React.useState<string | null>(null);
@@ -858,8 +858,11 @@ export default function App() {
     const interval = setInterval(() => {
       setPendingBumps(prevBumps => {
         const remainingBumps: PendingBump[] = [];
+        // Oldest first, so bumps that end in the same second print in the order they were made
+        // (the whole-order docket after the item dockets).
+        const oldestFirst = [...prevBumps].sort((a, b) => a.startTime - b.startTime);
 
-        prevBumps.forEach(bump => {
+        oldestFirst.forEach(bump => {
           const nextSeconds = bump.secondsRemaining - 1;
 
           if (nextSeconds <= 0) {
@@ -888,7 +891,7 @@ export default function App() {
             } else {
               writeLog(
                 'Bump Finalized',
-                `Grace period elapsed for Order ${bump.orderId}. Sticky label dispatched to printer.`,
+                `Grace period elapsed for Order ${bump.orderId}.`,
                 'expeditor',
                 currentUserRole,
                 bump.orderId
@@ -902,7 +905,8 @@ export default function App() {
           }
         });
 
-        return remainingBumps;
+        // Keep the list newest first, as before.
+        return remainingBumps.sort((a, b) => b.startTime - a.startTime);
       });
     }, 1000);
 
@@ -997,17 +1001,8 @@ export default function App() {
       };
     }));
 
-    // Approved (Milestone 3): each unit's sticker prints at Packing & Pass when a
-    // production station bumps it and the Undo window passes. Undo cancels it.
-    const packingStation = config.stations.find(st => st.id === 'st-packing');
-    const labelJob = packingStation && packingStation.labelPrintingEnabled !== false
-      ? {
-          printerId: packingStation.printerId || 'pr-packing',
-          title: `Sticky Label (${nextCompletedQty}/${targetItem.quantity}): ${targetItem.name}`,
-          content: generateLabelPrintContent(targetOrder, { ...targetItem, completedQuantity: nextCompletedQty }),
-          orderId,
-        }
-      : null;
+    // Kitchen bumps never print: printing happens only on Pack bumps at Packing & Pass (client).
+    const labelJob = null as { printerId: string; title: string; content: string; orderId: string } | null;
 
     const graceSeconds = config.undoGracePeriodSeconds;
 
@@ -1035,7 +1030,7 @@ export default function App() {
 
       writeLog(
         'Item Unit Prepared (Grace Window Active)',
-        `Station prepared unit ${nextCompletedQty}/${targetItem.quantity} of "${targetItem.name}". ${graceSeconds}s Undo grace period active; its sticker prints at Packing & Pass when the window passes.`,
+        `Station prepared unit ${nextCompletedQty}/${targetItem.quantity} of "${targetItem.name}". ${graceSeconds}s Undo grace period active.`,
         'kitchen_staff',
         currentUserRole,
         orderId
@@ -1068,17 +1063,23 @@ export default function App() {
     const currentPackedQty = nextPackedQty;
     const totalQty = targetItem.quantity;
 
-    // Approved (Milestone 3): Packing & Pass only confirms here. The sticker for
-    // this unit already printed after the production bump. Only the last
-    // confirmation of the order queues the one order ticket.
-    void currentPackedQty;
+    // Printing happens only here, on Pack bumps, with two independent options (client, like Lightspeed):
+    // Every item: this bump prints the item's docket. Whole order: the last bump also prints the order docket.
+    const packingStationForPrint = config.stations.find(st => st.id === 'st-packing');
+    const canPrint = !packingStationForPrint || packingStationForPrint.labelPrintingEnabled !== false;
+    const itemJob = canPrint && printOpts.everyItem ? {
+      printerId: packingStationForPrint?.printerId || 'pr-packing',
+      title: `Item docket (${currentPackedQty}/${totalQty}): ${bumpedItemName}`,
+      content: generateLabelPrintContent(targetOrder, { ...targetItem, packedQuantity: nextPackedQty }),
+      orderId,
+    } : null;
 
     // Check if ALL items in order will now be fully packed
     const updatedItemsPreview = targetOrder.items.map(i => i.id === itemId ? { ...i, packedQuantity: nextPackedQty } : i);
     const allPacked = updatedItemsPreview.every(i => i.packedQuantity === i.quantity);
 
     let docketJob: { printerId: string; title: string; content: string; orderId: string } | null = null;
-    if (allPacked) {
+    if (allPacked && canPrint && printOpts.wholeOrder) {
       const docketContent = generatePackingDocketContent({ ...targetOrder, items: updatedItemsPreview });
       docketJob = {
         printerId: 'pr-packing',
@@ -1114,7 +1115,7 @@ export default function App() {
           status: previousItemStatus,
         },
         orderPreviousStatus: previousOrderStatus,
-        scheduledPrintJobs: docketJob ? [docketJob] : [],
+        scheduledPrintJobs: [itemJob, docketJob].filter((j): j is NonNullable<typeof j> => !!j),
         willCompleteOrder: allPacked,
         secondsRemaining: graceSeconds,
         totalSeconds: graceSeconds,
@@ -1124,7 +1125,7 @@ export default function App() {
 
       writeLog(
         'Item Unit Packed (Grace Window Active)',
-        `Packing & Pass confirmed unit ${nextPackedQty}/${totalQty} of "${bumpedItemName}".${docketJob ? ` Order ticket prints after the ${graceSeconds}s grace window.` : ''}`,
+        `Packing & Pass confirmed unit ${nextPackedQty}/${totalQty} of "${bumpedItemName}".${itemJob || docketJob ? ` Prints after the ${graceSeconds}s grace window.` : ''}`,
         'expeditor',
         currentUserRole,
         orderId
@@ -1141,6 +1142,7 @@ export default function App() {
         };
       }));
 
+      if (itemJob) queuePrintJob(itemJob.printerId, itemJob.title, itemJob.content, itemJob.orderId);
       if (docketJob) {
         queuePrintJob(docketJob.printerId, docketJob.title, docketJob.content, docketJob.orderId);
       }
@@ -2131,7 +2133,7 @@ export default function App() {
                       onChange: async (patch: { everyItem?: boolean; wholeOrder?: boolean }) => {
                         const next = { ...printOpts, ...patch };
                         try {
-                          await api.updateConfig({ printItemLabelsOnBump: next.everyItem, printDocketWhenAllBumped: next.wholeOrder });
+                          await api.updateConfig({ printItemOnPack: next.everyItem, printOrderOnPack: next.wholeOrder });
                           setPrintOpts(next);
                           return 'Saved.';
                         } catch (err) { throw new Error(liveErrorMessage(err)); }
