@@ -33,7 +33,8 @@ interface AdminConfigProps {
   allowDeleteStations?: boolean; // live only: Delete button on each station except Packing & Pass
   onClearActiveOrders?: () => Promise<string>; // live only
   liveExtras?: {
-    stockSync: { enabled: boolean; connected: boolean; writeAccess: boolean; onToggle: (on: boolean) => Promise<string> };
+    stockSync: { enabled: boolean; connected: boolean; writeAccess: boolean; onToggle: (on: boolean) => Promise<string>; onAllowWrite?: () => Promise<{ message: string; url: string }>; onCheck?: () => Promise<string> };
+    printing?: { everyItem: boolean; wholeOrder: boolean; onChange: (patch: { everyItem?: boolean; wholeOrder?: boolean }) => Promise<string> };
     combos: { current: string[]; onPreview: (text: string) => Promise<{ matched: string[]; unknown: string[] }>; onSave: (text: string) => Promise<string> };
     onChangePassword: (currentPassword: string, newPassword: string) => Promise<string>;
     venues?: {
@@ -284,6 +285,7 @@ export const AdminConfig: React.FC<AdminConfigProps> = ({
       ...(onClearActiveOrders ? [{ key: 'orders', label: 'Current orders', blurb: 'Clear every order on the screens without printing anything.' }] : []),
     ] },
     { name: 'PRINTING', items: [
+      ...(liveExtras?.printing ? [{ key: 'printing', label: 'Printing', blurb: 'What prints when the kitchen bumps: the whole order docket, a sticker for every item, or both.' }] : []),
       ...(printerSetup ? [{ key: 'printerconn', label: 'Printer connection', blurb: 'Where the Packing & Pass app prints: each printer\u2019s network address and paper.' }] : []),
       { key: 'printers', label: 'Printers', blurb: 'The printers this venue has, and which kind each one is.' },
     ] },
@@ -703,6 +705,12 @@ export const AdminConfig: React.FC<AdminConfigProps> = ({
                 })()}
 
                 {/* Per-Station: independent bumping (like Lightspeed's "Device independent bumping") */}
+                {isPackingStationObj(st) && (
+                  <p className="pt-2 border-t border-stone-200/80 text-[10px] text-stone-500 font-mono" id={`packing-options-note-${st.id}`}>
+                    Packing &amp; Pass always shows every item from every station, and its Pack button only confirms its own step, so "Show other stations' items" and "Independent bumping" don't apply here. What prints is set in Printing.
+                  </p>
+                )}
+
                 {!isPackingStationObj(st) && (() => {
                   const independent = st.independentBumping !== false;
                   return (
@@ -1192,6 +1200,7 @@ function LiveExtrasCards({ extras, section }: { extras: LiveExtras; section: str
     finally { setBusy(null); }
   };
 
+  const [stockLink, setStockLink] = React.useState<string | null>(null);
   const [comboText, setComboText] = React.useState(extras.combos.current.join('\n'));
   const [alertOn, setAlertOn] = React.useState(extras.alerts.enabled);
   const [sender, setSender] = React.useState({ email: extras.alerts.sender.email, password: '', host: extras.alerts.sender.host || 'smtp.gmail.com', port: String(extras.alerts.sender.port || 465) });
@@ -1220,12 +1229,63 @@ function LiveExtrasCards({ extras, section }: { extras: LiveExtras; section: str
           Items marked sold out in Square always show as Out of Stock here.
         </p>
         {extras.stockSync.enabled && extras.stockSync.connected && !extras.stockSync.writeAccess && (
-          <p className="text-xs font-bold text-amber-800 bg-amber-50 border border-amber-300 rounded-lg p-2.5" id="stock-sync-reconnect">
-            Square has not yet allowed stock updates: press Connect Square (in the Square card) once more and approve.
-          </p>
+          <div className="rounded-lg p-3 space-y-2 bg-amber-50 border border-amber-300" id="stock-sync-reconnect">
+            <p className="text-xs font-bold text-amber-800">
+              Square hasn't allowed stock updates for this business yet. Tap the button and approve in Square. Your connection, menu and orders stay as they are.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {extras.stockSync.onAllowWrite && (
+                <button type="button" id="btn-allow-stock-updates" disabled={busy === 'stockwrite'}
+                  onClick={() => run('stockwrite', async () => { const r = await extras.stockSync.onAllowWrite!(); setStockLink(r.url); return r.message; })}
+                  className="h-9 px-3 rounded-lg bg-stone-900 text-white text-xs font-bold cursor-pointer disabled:opacity-50">
+                  Allow stock updates in Square
+                </button>
+              )}
+              {extras.stockSync.onCheck && (
+                <button type="button" id="btn-check-stock-updates" disabled={busy === 'stockwrite'}
+                  onClick={() => run('stockwrite', () => extras.stockSync.onCheck!())}
+                  className="h-9 px-3 rounded-lg bg-white border border-stone-300 text-stone-800 text-xs font-bold cursor-pointer disabled:opacity-50">
+                  Check again
+                </button>
+              )}
+            </div>
+            {stockLink && <p className="text-xs text-stone-600">If no tab opened, <a href={stockLink} target="_blank" rel="noreferrer" className="underline font-semibold">open Square here</a>.</p>}
+            {msg.stockwrite && <p className="text-xs text-stone-700">{msg.stockwrite}</p>}
+          </div>
+        )}
+        {extras.stockSync.enabled && extras.stockSync.connected && extras.stockSync.writeAccess && (
+          <p className="text-xs font-semibold text-emerald-700" id="stock-sync-allowed">Square allows stock updates for this business.</p>
         )}
         {msg.stock && <p className="text-xs font-mono text-stone-700">{msg.stock}</p>}
       </div>
+
+      {extras.printing && (
+        <div hidden={section !== 'printing'} className={card} id="printing-options-card">
+          <h3 className={h3}>When bumped</h3>
+          <p className="text-xs text-stone-600">What the Packing &amp; Pass printer prints as the kitchen bumps an order.</p>
+          {([
+            ['wholeOrder', 'Whole order', 'Print the full order docket automatically once every item on the order is bumped. It prints once; Packing & Pass won\u2019t print it again when the order is finished.'],
+            ['everyItem', 'Every item', 'Print a sticker for each item as it\u2019s bumped. Off: no stickers at the bump (Reprint label still works).'],
+          ] as const).map(([key, label, help]) => (
+            <label key={key} className="flex items-start gap-3 py-2.5 border-t border-stone-150 cursor-pointer">
+              <input
+                type="checkbox"
+                id={`chk-print-${key}`}
+                checked={extras.printing![key]}
+                disabled={busy === 'printing'}
+                onChange={(e) => run('printing', () => extras.printing!.onChange({ [key]: e.target.checked }))}
+                className="h-5 w-5 mt-0.5 cursor-pointer accent-stone-900"
+              />
+              <span>
+                <span className="block text-sm font-bold text-stone-800">{label}</span>
+                <span className="block text-xs text-stone-600">{help}</span>
+              </span>
+            </label>
+          ))}
+          <p className="text-xs text-stone-500">Printing only happens when Label Printing is On for Packing &amp; Pass (Kitchen stations).</p>
+          {msg.printing && <p className="text-xs font-mono text-stone-700">{msg.printing}</p>}
+        </div>
+      )}
 
       <div hidden={section !== 'alerts'} className={card} id="alerts-card">
         <div className="flex items-center justify-between gap-3">

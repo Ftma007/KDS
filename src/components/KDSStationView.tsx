@@ -339,7 +339,8 @@ export const KDSStationView: React.FC<KDSStationViewProps> = ({
           </button>
         ) : null;
         done = isPrepCompleted && !pb;
-        right = <>{pb && undoButton(pb)}{bump}</>;
+        // Bump stays on top and Undo sits under it, so repeated taps on Bump never hit Undo (client request).
+        right = <>{bump}{pb && undoButton(pb)}</>;
       } else {
         done = isPrepCompleted;
         right = isPrepCompleted ? null : pill(`Cooking ${item.completedQuantity}/${item.quantity}`, '#E0E0E0', '#444444');
@@ -360,8 +361,8 @@ export const KDSStationView: React.FC<KDSStationViewProps> = ({
       done = isPackedCompleted && !pb;
       right = (
         <>
-          {pb && undoButton(pb)}
           {pack}
+          {pb && undoButton(pb)}
           {!pb && !pack && !isPackedCompleted && pill(`Cooking ${item.completedQuantity}/${item.quantity}`, '#FBE7B5', '#5C4100')}
         </>
       );
@@ -385,7 +386,7 @@ export const KDSStationView: React.FC<KDSStationViewProps> = ({
         </span>
         <span className="flex items-center gap-1.5 shrink max-w-[56%] flex-wrap justify-end">
           {isRecalled && !isPrepCompleted && pill('Recalled', '#FAD4D6', '#8A0F15')}
-          {right}
+          <span className="flex flex-col items-stretch gap-1.5 empty:hidden">{right}</span>
           {done && <Check className="h-4 w-4 mt-1" style={{ color: DONE_GREY }} strokeWidth={2.6} aria-label="Done" />}
         </span>
       </div>

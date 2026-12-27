@@ -296,6 +296,7 @@ export default function App() {
   const loadLiveData = async (withOrders: boolean) => {
     const [st, cf, mn, pr] = await Promise.all([api.getStations(), api.getConfig(), api.getMenu(), api.getPrinters()]);
     setSyncStockToSquare(!!cf.config?.syncStockToSquare);
+    setPrintOpts({ everyItem: cf.config?.printItemLabelsOnBump !== false, wholeOrder: !!cf.config?.printDocketWhenAllBumped });
     setAlertSettings({ enabled: !!cf.config?.alertsEnabled, emails: cf.config?.alertEmails || [], emailReady: !!(cf as any).emailReady,
       sender: { email: cf.config?.alertFromEmail || '', passwordSet: !!cf.config?.alertFromPasswordSet, host: cf.config?.alertSmtpHost || 'smtp.gmail.com', port: cf.config?.alertSmtpPort || 465 } });
     const stations = mapStations(st.stations);
@@ -447,6 +448,8 @@ export default function App() {
   // Live: Square connection, managed from Admin.
   const [squareStatus, setSquareStatus] = React.useState<SquareStatus | null>(null);
   const [syncStockToSquare, setSyncStockToSquare] = React.useState(false);
+  // Printing "When bumped" options (live): Every item = stickers, Whole order = docket once all are bumped.
+  const [printOpts, setPrintOpts] = React.useState<{ everyItem: boolean; wholeOrder: boolean }>({ everyItem: true, wholeOrder: false });
   const [alertSettings, setAlertSettings] = React.useState<{ enabled: boolean; emails: string[]; emailReady: boolean; sender: { email: string; passwordSet: boolean; host: string; port: number } }>({ enabled: false, emails: [], emailReady: false, sender: { email: '', passwordSet: false, host: 'smtp.gmail.com', port: 465 } });
   const [squareBusy, setSquareBusy] = React.useState(false);
   const [squareLink, setSquareLink] = React.useState<string | null>(null);
@@ -2110,7 +2113,28 @@ export default function App() {
                       onToggle: async (on: boolean) => {
                         try { await api.updateConfig({ syncStockToSquare: on }); setSyncStockToSquare(on); await refreshSquare(); }
                         catch (err) { throw new Error(liveErrorMessage(err)); }
-                        return on ? 'On. Press Connect Square once more to allow stock updates in Square.' : 'Off. Out of stock now stays on the KDS only.';
+                        return on ? 'On.' : 'Off. Out of stock now stays on the KDS only.';
+                      },
+                      // Re-approve the venue's Square business with stock permission. Nothing else changes.
+                      onAllowWrite: async () => {
+                        try {
+                          const { url } = await api.squareStockLink();
+                          window.open(url, '_blank');
+                          return { message: 'Square opened in a new tab. Approve there, then come back and tap Check again.', url };
+                        } catch (err) { throw new Error(liveErrorMessage(err)); }
+                      },
+                      onCheck: async () => { await refreshSquare(); return 'Checked.'; },
+                    },
+                    printing: {
+                      everyItem: printOpts.everyItem,
+                      wholeOrder: printOpts.wholeOrder,
+                      onChange: async (patch: { everyItem?: boolean; wholeOrder?: boolean }) => {
+                        const next = { ...printOpts, ...patch };
+                        try {
+                          await api.updateConfig({ printItemLabelsOnBump: next.everyItem, printDocketWhenAllBumped: next.wholeOrder });
+                          setPrintOpts(next);
+                          return 'Saved.';
+                        } catch (err) { throw new Error(liveErrorMessage(err)); }
                       },
                     },
                     combos: {
