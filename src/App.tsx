@@ -1,6 +1,6 @@
 import React from 'react';
 import { Order, OrderItem, KDSStation, Printer, PrintJob, AuditLog, KDSConfig, UserRole, MenuItem, PendingBump, isPackingStationObj } from './types';
-import { api, getAdminToken, setAdminToken, getAdminVenueId, setAdminVenueId, setDeviceCredential, getDeviceCredential, ApiError, BACKEND_CONFIGURED, checkServerHealth, SquareStatus } from './api/client';
+import { api, getAdminToken, setAdminToken, getAdminVenueId, setAdminVenueId, setDeviceCredential, getDeviceCredential, ApiError, BACKEND_CONFIGURED, checkServerHealth, SquareStatus, AdminLoginResult, setAdminSessionEndedHandler } from './api/client';
 import { mapStations, mapMenuItem, mapOrder, mapPrinter, applyServerConfig, mapAuditLog } from './live/mappers';
 import { startPrintRunner, canPrintHere, buildPrintData, sendToPrinter, testPrintPayload, RunnerState } from './print/runner';
 import { connectSocket, getSocket } from './api/socket';
@@ -145,6 +145,26 @@ export default function App() {
   // The password always starts hidden each time the login opens.
   React.useEffect(() => { if (!showAdminLogin) setShowAdminPassword(false); }, [showAdminLogin]);
   const [adminLoginError, setAdminLoginError] = React.useState<string | null>(null);
+  // Security (v0.15.0): two-step code, forgot / reset password, and why the last session ended.
+  const SIGNED_OUT_KEY = 'sufra_signed_out_reason';
+  const [loginStep, setLoginStep] = React.useState<'login' | 'code' | 'forgot' | 'reset'>(() =>
+    BACKEND_CONFIGURED && new URLSearchParams(window.location.search).get('reset') ? 'reset' : 'login'
+  );
+  const [loginChallenge, setLoginChallenge] = React.useState<string | null>(null);
+  const [loginCode, setLoginCode] = React.useState('');
+  const [loginInfo, setLoginInfo] = React.useState<string | null>(() => {
+    try { const r = sessionStorage.getItem(SIGNED_OUT_KEY); if (r) sessionStorage.removeItem(SIGNED_OUT_KEY); return r; } catch { return null; }
+  });
+  const [resetPw, setResetPw] = React.useState('');
+  const [resetPw2, setResetPw2] = React.useState('');
+  const [loginBusy, setLoginBusy] = React.useState(false);
+  const [adminIdleMinutes, setAdminIdleMinutes] = React.useState<number>(30);
+  const lastActivityRef = React.useRef<number>(Date.now());
+  // Open the login straight away for a reset link, or to say why the Admin was signed out.
+  // (Never pops up over a kitchen screen: there the message shows the next time the login opens.)
+  React.useEffect(() => {
+    if (BACKEND_CONFIGURED && (loginStep === 'reset' || (loginInfo && !getDeviceCredential() && !isStationApp))) setShowAdminLogin(true);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const currentUserRole: UserRole = isAdminMode ? 'administrator' : 'station_device';
 
   // --- BACKEND CONNECTIVITY ---
@@ -216,31 +236,116 @@ export default function App() {
     }
   }, [openSetupAfterLogin, isAdminMode]);
 
+  const loginErrorText = (err: unknown, wrong: string) =>
+    err instanceof ApiError
+      ? (err.status === 401 && !/took too long|Log in again/.test(err.message) ? wrong : err.message)
+      : 'Could not reach the backend server.';
+
+  /** Signed in (password, and the code when two-step verification is on). */
+  const completeAdminLogin = (r: AdminLoginResult) => {
+    const { token, admin } = r;
+    if (!token) return;
+    setAdminToken(token);
+    if (r.idleMinutes) setAdminIdleMinutes(r.idleMinutes);
+    lastActivityRef.current = Date.now();
+    setIsAdminMode(true);
+    setShowAdminLogin(false);
+    setAdminEmailInput('');
+    setAdminPasswordInput('');
+    setLoginStep('login');
+    setLoginChallenge(null);
+    setLoginCode('');
+    setLoginInfo(null);
+    writeLog('Admin Login', 'Admin authenticated on this device.', 'admin', 'administrator');
+    // A browser that isn't a paired screen (Admin from anywhere): follow the venue live
+    // and load today's orders, so every station can be viewed remotely.
+    const remoteAdmin = !getDeviceCredential() && !isStationApp && !!admin?.venueId;
+    setAdminVenues(admin?.venues || []);
+    setAdminRole(admin?.role === 'manager' ? 'manager' : 'owner');
+    setPlatformAdmin(!!admin?.platformAdmin);
+    // Start on this screen's own venue when it is paired (and the Admin may manage it), otherwise the Admin's home venue.
+    const startVenue = deviceVenueId && (admin?.venues || []).some(v => v.id === deviceVenueId) ? deviceVenueId : admin?.venueId || null;
+    setAdminVenueId(startVenue);
+    if (remoteAdmin && startVenue) setLiveVenueId(startVenue);
+    loadLiveData(remoteAdmin).catch(() => {}); // stations for "Set up this screen" (and orders when remote)
+  };
+
+  const handleLoginCode = async () => {
+    if (!loginChallenge) { setLoginStep('login'); return; }
+    setAdminLoginError(null);
+    setLoginBusy(true);
+    try {
+      completeAdminLogin(await api.adminLogin2fa(loginChallenge, loginCode.trim()));
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401 && /took too long|Log in again/.test(err.message)) {
+        setLoginStep('login'); setLoginChallenge(null);
+      }
+      setAdminLoginError(loginErrorText(err, 'That code is not right. Check the app and try again.'));
+    } finally {
+      setLoginBusy(false);
+    }
+  };
+
+  const handleForgotPassword = async () => {
+    setAdminLoginError(null);
+    setLoginBusy(true);
+    try {
+      const r = await api.forgotPassword(adminEmailInput.trim());
+      setLoginInfo(r.message);
+      setLoginStep('login');
+    } catch (err) {
+      setAdminLoginError(err instanceof ApiError ? err.message : 'Could not reach the backend server.');
+    } finally {
+      setLoginBusy(false);
+    }
+  };
+
+  const handleResetPassword = async () => {
+    setAdminLoginError(null);
+    if (resetPw.length < 10) { setAdminLoginError('The new password must be at least 10 characters.'); return; }
+    if (resetPw !== resetPw2) { setAdminLoginError('The two passwords are not the same.'); return; }
+    const token = new URLSearchParams(window.location.search).get('reset') || '';
+    setLoginBusy(true);
+    try {
+      await api.resetPassword(token, resetPw);
+      setResetPw(''); setResetPw2('');
+      try { const u = new URL(window.location.href); u.searchParams.delete('reset'); window.history.replaceState(null, '', u.toString()); } catch { /* ignore */ }
+      setLoginInfo('Password changed. Log in with the new password.');
+      setLoginStep('login');
+    } catch (err) {
+      setAdminLoginError(err instanceof ApiError ? err.message : 'Could not reach the backend server.');
+    } finally {
+      setLoginBusy(false);
+    }
+  };
+
+  const closeAdminLogin = () => {
+    setShowAdminLogin(false); setAdminEmailInput(''); setAdminPasswordInput(''); setAdminLoginError(null);
+    setLoginCode(''); setLoginChallenge(null); setResetPw(''); setResetPw2(''); setLoginInfo(null);
+    if (loginStep !== 'reset') setLoginStep('login');
+  };
+
   const handleAdminLoginAttempt = async () => {
     setAdminLoginError(null);
 
     if (BACKEND_CONFIGURED) {
+      setLoginBusy(true);
       try {
-        const { token, admin } = await api.adminLogin(adminEmailInput.trim(), adminPasswordInput);
-        setAdminToken(token);
-        setIsAdminMode(true);
-        setShowAdminLogin(false);
-        setAdminEmailInput('');
-        setAdminPasswordInput('');
-        writeLog('Admin Login', 'Admin authenticated on this device.', 'admin', 'administrator');
-        // A browser that isn't a paired screen (Admin from anywhere): follow the venue live
-        // and load today's orders, so every station can be viewed remotely.
-        const remoteAdmin = !getDeviceCredential() && !isStationApp && !!admin?.venueId;
-        setAdminVenues(admin?.venues || []);
-        setAdminRole(admin?.role === 'manager' ? 'manager' : 'owner');
-        setPlatformAdmin(!!admin?.platformAdmin);
-        // Start on this screen's own venue when it is paired (and the Admin may manage it), otherwise the Admin's home venue.
-        const startVenue = deviceVenueId && (admin?.venues || []).some(v => v.id === deviceVenueId) ? deviceVenueId : admin?.venueId || null;
-        setAdminVenueId(startVenue);
-        if (remoteAdmin && startVenue) setLiveVenueId(startVenue);
-        loadLiveData(remoteAdmin).catch(() => {}); // stations for "Set up this screen" (and orders when remote)
+        const r = await api.adminLogin(adminEmailInput.trim(), adminPasswordInput);
+        if (r.twoFactorRequired && r.challenge) {
+          // Password right: now the code from the authenticator app.
+          setLoginChallenge(r.challenge);
+          setLoginCode('');
+          setAdminPasswordInput('');
+          setLoginInfo(null);
+          setLoginStep('code');
+          return;
+        }
+        completeAdminLogin(r);
       } catch (err) {
-        setAdminLoginError(err instanceof ApiError && err.status === 401 ? 'Incorrect email or password.' : 'Could not reach the backend server.');
+        setAdminLoginError(loginErrorText(err, 'Incorrect email or password.'));
+      } finally {
+        setLoginBusy(false);
       }
       return;
     }
@@ -258,7 +363,10 @@ export default function App() {
     }
   };
 
-  const handleAdminLogout = () => {
+  const handleAdminLogout = (reason?: string) => {
+    // Ends the session on the server too (unless the server already ended it).
+    if (BACKEND_CONFIGURED && getAdminToken() && !reason) api.adminLogout().catch(() => {});
+    if (reason) { try { sessionStorage.setItem(SIGNED_OUT_KEY, reason); } catch { /* ignore */ } }
     setAdminToken(null);
     setAdminVenueId(null);
     setAdminVenues([]);
@@ -269,6 +377,29 @@ export default function App() {
     if (BACKEND_CONFIGURED) { window.location.reload(); return; }
     writeLog('Admin Logout', 'Admin session ended. Device returned to its paired station, no login required.', 'admin', 'administrator');
   };
+  // Security (v0.15.0): back to the login when the server ends the session (signed out
+  // remotely, timed out, or a token from before this update), or after the set time
+  // with no activity on this screen.
+  const logoutRef = React.useRef(handleAdminLogout);
+  logoutRef.current = handleAdminLogout;
+  React.useEffect(() => {
+    setAdminSessionEndedHandler((message) => { if (getAdminToken()) logoutRef.current(message); });
+    return () => setAdminSessionEndedHandler(null);
+  }, []);
+  React.useEffect(() => {
+    if (!BACKEND_CONFIGURED || !isAdminMode) return;
+    const touch = () => { lastActivityRef.current = Date.now(); };
+    const events = ['pointerdown', 'keydown', 'wheel', 'touchstart'] as const;
+    events.forEach(e => window.addEventListener(e, touch, { passive: true }));
+    const timer = window.setInterval(() => {
+      if (getAdminToken() && Date.now() - lastActivityRef.current > adminIdleMinutes * 60 * 1000) {
+        api.adminLogout().catch(() => {});
+        logoutRef.current(`Signed out after ${adminIdleMinutes} minutes with no activity. Please log in again.`);
+      }
+    }, 5000);
+    return () => { events.forEach(e => window.removeEventListener(e, touch)); window.clearInterval(timer); };
+  }, [isAdminMode, adminIdleMinutes]);
+
 
   // --- LIVE CONNECTION (Android app) ---
   // Demo builds (the web demo) never connect: they run on demo data exactly as
@@ -1478,6 +1609,8 @@ export default function App() {
                 Backend not connected — using local demo login. Use: admin@sufra.example / ChangeMe123!
               </p>
             )}
+            {loginInfo && <p className="text-xs text-stone-700 bg-stone-50 border border-stone-200 rounded-lg px-2.5 py-2" id="login-info">{loginInfo}</p>}
+            {loginStep === 'login' && (<>
             <input
               id="input-admin-email"
               type="email"
@@ -1493,7 +1626,7 @@ export default function App() {
               type={showAdminPassword ? 'text' : 'password'}
               value={adminPasswordInput}
               onChange={(e) => setAdminPasswordInput(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && handleAdminLoginAttempt()}
+              onKeyDown={(e) => e.key === 'Enter' && !loginBusy && handleAdminLoginAttempt()}
               placeholder="Password"
               className="w-full border border-stone-300 rounded-lg pl-3 pr-10 py-2 text-sm font-mono focus:outline-none focus:border-brand-orange"
             />
@@ -1508,23 +1641,69 @@ export default function App() {
               {showAdminPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
             </button>
             </div>
-            {adminLoginError && <p className="text-xs text-rose-600 font-bold">{adminLoginError}</p>}
+            </>)}
+            {loginStep === 'code' && (<>
+              <p className="text-xs text-stone-600">Enter the 6-digit code from your authenticator app. Lost your phone? Enter one of your backup codes instead.</p>
+              <input
+                id="input-admin-code"
+                value={loginCode}
+                onChange={(e) => setLoginCode(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && !loginBusy && loginCode.trim() && handleLoginCode()}
+                placeholder="Code"
+                inputMode="text"
+                autoComplete="one-time-code"
+                className="w-full border border-stone-300 rounded-lg px-3 py-2 text-sm font-mono tracking-widest focus:outline-none focus:border-brand-orange"
+                autoFocus
+              />
+            </>)}
+            {loginStep === 'forgot' && (<>
+              <p className="text-xs text-stone-600">Enter your login email. If it has a login, we will email a link to choose a new password.</p>
+              <input
+                id="input-forgot-email"
+                type="email"
+                value={adminEmailInput}
+                onChange={(e) => setAdminEmailInput(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && !loginBusy && adminEmailInput.trim() && handleForgotPassword()}
+                placeholder="Email"
+                className="w-full border border-stone-300 rounded-lg px-3 py-2 text-sm font-mono focus:outline-none focus:border-brand-orange"
+                autoFocus
+              />
+            </>)}
+            {loginStep === 'reset' && (<>
+              <p className="text-xs text-stone-600">Choose a new password (at least 10 characters). Every device signed in to this login will be signed out.</p>
+              <input id="input-reset-password" type="password" value={resetPw} onChange={(e) => setResetPw(e.target.value)} placeholder="New password"
+                className="w-full border border-stone-300 rounded-lg px-3 py-2 text-sm font-mono focus:outline-none focus:border-brand-orange" autoFocus />
+              <input id="input-reset-password2" type="password" value={resetPw2} onChange={(e) => setResetPw2(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && !loginBusy && handleResetPassword()} placeholder="New password again"
+                className="w-full border border-stone-300 rounded-lg px-3 py-2 text-sm font-mono focus:outline-none focus:border-brand-orange" />
+            </>)}
+            {adminLoginError && <p className="text-xs text-rose-600 font-bold" id="admin-login-error">{adminLoginError}</p>}
             <div className="flex gap-2">
               <button
                 id="btn-admin-login-submit"
-                onClick={handleAdminLoginAttempt}
-                className="flex-1 bg-brand-orange text-white rounded-lg py-2 text-xs font-bold uppercase cursor-pointer hover:bg-orange-600"
+                disabled={loginBusy || (loginStep === 'code' && !loginCode.trim()) || (loginStep === 'forgot' && !adminEmailInput.trim())}
+                onClick={loginStep === 'code' ? handleLoginCode : loginStep === 'forgot' ? handleForgotPassword : loginStep === 'reset' ? handleResetPassword : handleAdminLoginAttempt}
+                className="flex-1 bg-brand-orange text-white rounded-lg py-2 text-xs font-bold uppercase cursor-pointer hover:bg-orange-600 disabled:opacity-50"
               >
-                Log In
+                {loginStep === 'code' ? 'Verify' : loginStep === 'forgot' ? 'Email me a link' : loginStep === 'reset' ? 'Save new password' : 'Log In'}
               </button>
               <button
                 id="btn-admin-login-cancel"
-                onClick={() => { setShowAdminLogin(false); setAdminEmailInput(''); setAdminPasswordInput(''); setAdminLoginError(null); }}
+                onClick={() => {
+                  if (loginStep === 'code' || loginStep === 'forgot') { setLoginStep('login'); setLoginChallenge(null); setLoginCode(''); setAdminLoginError(null); return; }
+                  closeAdminLogin();
+                }}
                 className="flex-1 bg-stone-100 text-stone-700 rounded-lg py-2 text-xs font-bold uppercase cursor-pointer hover:bg-stone-200"
               >
-                Cancel
+                {loginStep === 'code' || loginStep === 'forgot' ? 'Back' : 'Cancel'}
               </button>
             </div>
+            {BACKEND_CONFIGURED && loginStep === 'login' && (
+              <button type="button" id="btn-forgot-password" onClick={() => { setLoginStep('forgot'); setAdminLoginError(null); setLoginInfo(null); }}
+                className="text-[11px] text-stone-500 underline cursor-pointer hover:text-stone-800">
+                Forgot password?
+              </button>
+            )}
           </div>
         </div>
   ) : null;
@@ -1862,7 +2041,7 @@ export default function App() {
               <button
                 type="button"
                 id="btn-admin-logout"
-                onClick={handleAdminLogout}
+                onClick={() => handleAdminLogout()}
                 className="flex-1 h-9 rounded-lg text-[13px] font-semibold cursor-pointer"
                 style={{ background: 'var(--c-chip)', color: 'var(--c-text)' }}
               >

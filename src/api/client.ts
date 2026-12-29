@@ -36,12 +36,23 @@ export function setAdminVenueId(id: string | null) {
   try { if (id) localStorage.setItem(ADMIN_VENUE_KEY, id); else localStorage.removeItem(ADMIN_VENUE_KEY); } catch { /* ignore */ }
 }
 
+// Security (v0.15.0): the Admin login token is kept in memory only, never written to the
+// browser's storage, so it can't be picked up later from this device. (A reload already
+// logs the Admin out, so nothing changes for staff.) Tokens saved by older versions are removed.
+let adminTokenInMemory: string | null = null;
+try { localStorage.removeItem(ADMIN_TOKEN_KEY); } catch { /* storage unavailable */ }
 export function getAdminToken(): string | null {
-  return localStorage.getItem(ADMIN_TOKEN_KEY);
+  return adminTokenInMemory;
 }
 export function setAdminToken(token: string | null) {
-  if (token) localStorage.setItem(ADMIN_TOKEN_KEY, token);
-  else localStorage.removeItem(ADMIN_TOKEN_KEY);
+  adminTokenInMemory = token;
+}
+
+// Called when the server ends the Admin session (signed out remotely, timed out, or a
+// token from an older version). App.tsx returns the screen to the login.
+let onAdminSessionEnded: ((message: string) => void) | null = null;
+export function setAdminSessionEndedHandler(fn: ((message: string) => void) | null) {
+  onAdminSessionEnded = fn;
 }
 
 export function getDeviceCredential(): string | null {
@@ -66,16 +77,19 @@ interface RequestOptions {
   // neither). Defaults to "whichever we have" — Admin token takes priority
   // if both somehow exist, mirroring requireAdminOrDevice on the backend.
   auth?: 'admin' | 'device' | 'none';
+  keepalive?: boolean; // lets a request finish while the page reloads (log out)
 }
 
 async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
 
   const authMode = options.auth ?? 'auto';
+  let sentAdmin = false;
   if (authMode !== 'none') {
     const adminToken = getAdminToken();
     const deviceCredential = getDeviceCredential();
     if ((authMode === 'admin' || authMode === 'auto') && adminToken) {
+      sentAdmin = true;
       headers['Authorization'] = `Bearer ${adminToken}`;
       const venue = getAdminVenueId();
       if (venue) headers['X-Venue-Id'] = venue;
@@ -88,9 +102,14 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
     method: options.method || 'GET',
     headers,
     body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+    keepalive: options.keepalive,
   });
 
   const data = await res.json().catch(() => ({}));
+
+  if (res.status === 401 && sentAdmin && typeof data.code === 'string' && data.code.startsWith('session_') && onAdminSessionEnded) {
+    onAdminSessionEnded(data.error || 'You were signed out. Please log in again.');
+  }
 
   if (!res.ok) {
     throw new ApiError(data.error || `Request failed (${res.status})`, res.status);
@@ -98,6 +117,15 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
 
   return data as T;
 }
+
+export type AdminLoginResult = {
+  token?: string;
+  idleMinutes?: number;
+  twoFactorRequired?: boolean;
+  challenge?: string;
+  admin?: { id: string; name: string; email: string; venueId?: string; role?: 'owner' | 'manager'; platformAdmin?: boolean; venues?: { id: string; name: string }[]; twoFactorEnabled?: boolean };
+};
+export type AdminSessionInfo = { id: string; current: boolean; createdAt: string; lastSeenAt: string; userAgent: string; ip: string };
 
 export type AdminLogin = { id: string; name: string; email: string; role: 'owner' | 'manager'; venueIds: string[]; active: boolean };
 
@@ -112,11 +140,26 @@ type ServerOrderAction = { order: any; item?: any; pendingActionId?: string; und
 export const api = {
   // --- Auth ---
   adminLogin: (email: string, password: string) =>
-    request<{ token: string; admin: { id: string; name: string; email: string; venueId?: string; role?: 'owner' | 'manager'; platformAdmin?: boolean; venues?: { id: string; name: string }[] } }>('/auth/admin/login', {
+    request<AdminLoginResult>('/auth/admin/login', {
       method: 'POST',
       body: { email, password },
       auth: 'none',
     }),
+  /** Second step when two-step verification is on: the app's code, or a backup code. */
+  adminLogin2fa: (challenge: string, code: string) =>
+    request<AdminLoginResult>('/auth/admin/login/2fa', { method: 'POST', body: { challenge, code }, auth: 'none' }),
+  adminLogout: () => request<{ ok: true }>('/auth/admin/logout', { method: 'POST', auth: 'admin', keepalive: true }),
+  forgotPassword: (email: string) => request<{ ok: true; message: string }>('/auth/admin/forgot', { method: 'POST', body: { email }, auth: 'none' }),
+  resetPassword: (token: string, newPassword: string) => request<{ ok: true; twoFactorEnabled: boolean }>('/auth/admin/reset', { method: 'POST', body: { token, newPassword }, auth: 'none' }),
+  listSessions: () => request<{ idleMinutes: number; sessions: AdminSessionInfo[] }>('/auth/admin/sessions', { auth: 'admin' }),
+  revokeSession: (id: string) => request<{ ok: true }>(`/auth/admin/sessions/${id}/revoke`, { method: 'POST', auth: 'admin' }),
+  logoutOthers: () => request<{ ok: true; signedOut: number }>('/auth/admin/logout-others', { method: 'POST', auth: 'admin' }),
+  get2fa: () => request<{ available: boolean; enabled: boolean; backupCodesLeft: number }>('/auth/admin/2fa', { auth: 'admin' }),
+  setup2fa: (password: string) => request<{ secret: string; otpauthUrl: string; qrDataUrl: string }>('/auth/admin/2fa/setup', { method: 'POST', body: { password }, auth: 'admin' }),
+  enable2fa: (code: string) => request<{ ok: true; backupCodes: string[] }>('/auth/admin/2fa/enable', { method: 'POST', body: { code }, auth: 'admin' }),
+  newBackupCodes: (code: string) => request<{ ok: true; backupCodes: string[] }>('/auth/admin/2fa/backup-codes', { method: 'POST', body: { code }, auth: 'admin' }),
+  disable2fa: (password: string, code: string) => request<{ ok: true }>('/auth/admin/2fa/disable', { method: 'POST', body: { password, code }, auth: 'admin' }),
+  managerLogoutAll: (id: string) => request<{ ok: true; signedOut: number }>(`/venues/admins/${id}/logout-all`, { method: 'POST', auth: 'admin' }),
   /** Admin pairs this screen to a station, or as the Customer Display (role customer_display). */
   pairDevice: (body: { stationId?: string; deviceLabel: string; role?: 'station' | 'customer_display' }) =>
     request<{ deviceId: string; credential: string; role: 'station' | 'customer_display'; stationId: string | null; stationName: string }>(

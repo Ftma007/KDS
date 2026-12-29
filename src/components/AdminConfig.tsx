@@ -1,6 +1,8 @@
 import React from 'react';
 import { KDSConfig, KDSStation, Printer, MenuItem, isPackingStationObj, categoryStationIds, routingValue } from '../types';
 import { Settings, Save, Plus, Trash2, Printer as PrinterIcon, Eye, Link2, ListChecks, ChevronDown, ChevronRight } from 'lucide-react';
+import { api } from '../api/client';
+import { SecurityPanel } from './SecurityPanel';
 
 interface AdminConfigProps {
   config: KDSConfig;
@@ -269,7 +271,8 @@ export const AdminConfig: React.FC<AdminConfigProps> = ({
       ...(liveExtras?.venues ? [{ key: 'venues', label: 'Venues', blurb: 'Connect a Square business and each of its locations becomes a venue, with its menu. Refresh venues adds new locations.' }] : []),
       ...(liveExtras?.venues && liveExtras.venues.role === 'owner' ? [{ key: 'managers', label: 'Manager logins', blurb: 'A manager only sees the venues you tick. Switching a login off locks it out straight away.' }] : []),
       ...(liveExtras?.venues?.platformAdmin ? [{ key: 'companies', label: 'Companies', blurb: 'Another business using the KDS gets its own owner login, venues and managers, completely separate.' }] : []),
-      ...(liveExtras ? [{ key: 'password', label: 'Change admin password', blurb: 'At least 10 characters.' }] : []),
+      ...(liveExtras ? [{ key: 'password', label: 'Change admin password', blurb: 'At least 10 characters. Your other sessions are signed out.' }] : []),
+      ...(liveExtras ? [{ key: 'security', label: 'Security', blurb: 'Two-step verification for the owner login, and where this login is signed in.' }] : []),
     ] },
     { name: 'SQUARE', items: [
       ...(square ? [{ key: 'square', label: 'Square', blurb: 'Connect this venue\u2019s Square business so its orders come straight to the screens.' }] : []),
@@ -429,6 +432,7 @@ export const AdminConfig: React.FC<AdminConfigProps> = ({
 
       {liveExtras?.venues && <VenueCards v={liveExtras.venues} section={section} />}
       {liveExtras && <LiveExtrasCards extras={liveExtras} section={section} />}
+      {liveExtras && <SecurityPanel hidden={!inSection('security')} />}
 
       {/* Current orders (live system only): clear everything on the screens without printing */}
       {onClearActiveOrders && (
@@ -1442,7 +1446,7 @@ function VenueCards({ v, section }: { v: VenueProps; section: string }) {
       {v.role === 'owner' && (
         <div hidden={section !== 'managers'} className={card} id="managers-card">
           <h3 className={h3}>Manager Logins</h3>
-          <p className="text-xs text-stone-600">A manager can only see and change the venues you tick. Switching a login off locks it out straight away.</p>
+          <p className="text-xs text-stone-600">A manager can only see and change the venues you tick. Switching a login off locks it out straight away. Sign out everywhere ends their sessions on every device; they can log in again.</p>
           <div className="space-y-1.5">
             {(logins || []).map(l => (
               <div key={l.id} className="bg-stone-50 border border-stone-200 rounded-lg px-3 py-2 text-xs space-y-1.5" id={`login-${l.id}`}>
@@ -1452,10 +1456,18 @@ function VenueCards({ v, section }: { v: VenueProps; section: string }) {
                     <p className="text-[10px] text-stone-500">{l.role === 'owner' ? 'Owner: all venues' : l.venueIds.map(venueName).join(', ')}{!l.active ? ' · switched off' : ''}</p>
                   </div>
                   {l.role === 'manager' && (
-                    <button type="button" id={`btn-login-toggle-${l.id}`} className={btn2} disabled={busy === 'logins'}
-                      onClick={() => run('logins', async () => { const r = await v.onUpdateManager(l.id, { active: !l.active }); setLogins(await v.loadLogins()); return r; })}>
-                      {l.active ? 'Switch off' : 'Switch on'}
-                    </button>
+                    <span className="flex flex-wrap gap-1.5 justify-end">
+                      {l.active && (
+                        <button type="button" id={`btn-login-signout-${l.id}`} className={btn2} disabled={busy === 'logins'}
+                          onClick={() => run('logins', async () => { const r = await api.managerLogoutAll(l.id); return `${l.name} signed out everywhere (${r.signedOut}).`; })}>
+                          Sign out everywhere
+                        </button>
+                      )}
+                      <button type="button" id={`btn-login-toggle-${l.id}`} className={btn2} disabled={busy === 'logins'}
+                        onClick={() => run('logins', async () => { const r = await v.onUpdateManager(l.id, { active: !l.active }); setLogins(await v.loadLogins()); return r; })}>
+                        {l.active ? 'Switch off' : 'Switch on'}
+                      </button>
+                    </span>
                   )}
                 </div>
                 {l.role === 'manager' && (
