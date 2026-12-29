@@ -1,6 +1,6 @@
 import React from 'react';
 import { KDSConfig, KDSStation, Printer, MenuItem, isPackingStationObj, categoryStationIds, routingValue } from '../types';
-import { Settings, Save, AlertTriangle, Plus, Trash2, Printer as PrinterIcon, RefreshCw, Eye, Link2, ListChecks, ChevronDown, ChevronRight } from 'lucide-react';
+import { Settings, Save, Plus, Trash2, Printer as PrinterIcon, Eye, Link2, ListChecks, ChevronDown, ChevronRight } from 'lucide-react';
 
 interface AdminConfigProps {
   config: KDSConfig;
@@ -278,7 +278,7 @@ export const AdminConfig: React.FC<AdminConfigProps> = ({
     ] },
     { name: 'KITCHEN', items: [
       { key: 'stations', label: 'Kitchen stations', blurb: 'Station names, printer, colour, label printing, other stations\u2019 items, independent bumping, and order on screen.' },
-      { key: 'routing', label: 'Routing', blurb: 'Which stations each category goes to (new items added in Square follow their category), and single-item choices for each station. An item can go to more than one station. Packing & Pass always shows every item.' },
+      { key: 'routing', label: 'Routing', blurb: 'Pick a station and tick what it makes: a whole category (new items added in Square follow it) or single items. A category or item can go to more than one station. Packing & Pass always shows every item.' },
       { key: 'timing', label: 'Timing & undo', blurb: 'How long a bump can be undone before anything prints and the customer screen updates.' },
       { key: 'empty', label: 'Empty orders', blurb: 'How orders with nothing for a station show on that station\u2019s screen.' },
       ...(onClearActiveOrders ? [{ key: 'orders', label: 'Current orders', blurb: 'Clear every order on the screens without printing anything.' }] : []),
@@ -821,73 +821,23 @@ export const AdminConfig: React.FC<AdminConfigProps> = ({
 
         {/* Right Column: Menu Category Router & Printer Installer */}
         <div className="space-y-6 empty:hidden">
-          {/* Menu Category Routing Table */}
-          <div hidden={!inSection('routing')} id="category-routing-card" className="bg-white border border-stone-200 rounded-xl p-5 space-y-4 shadow-sm">
-            <h3 className="text-sm font-display font-bold text-stone-850 flex items-center gap-2 uppercase tracking-wide">
-              <RefreshCw className="h-4 w-4 text-indigo-600" />
-              Category Routing Rules
-            </h3>
-            <p className="text-xs text-stone-500 leading-relaxed">
-              When webhooks are pushed from Square with product catalog category identifiers, route those lines automatically to designated stations.
-            </p>
-
-            <div className="space-y-2 border-t border-stone-150 pt-3">
-              {Object.keys(routing).map((category) => {
-                const routed = categoryStationIds(routing, category);
-                return (
-                <div key={category} id={`select-route-category-${category}`} className="bg-stone-50/50 p-3 rounded-xl border border-stone-200 shadow-xs space-y-2">
-                  <div className="flex justify-between items-center gap-2">
-                    <span className="text-xs font-extrabold text-stone-800 capitalize font-display">
-                      {category === 'pizza' ? 'Woodfired Pizza' : category === 'kitchen' ? 'Kitchen Grill & Mains' : category === 'drinks' ? 'Drinks Bar' : category === 'desserts' ? 'Sweet Desserts' : `${category.replace('_', ' ')}`}
-                    </span>
-                    <span className="text-[10px] font-mono text-stone-400 font-bold">
-                      {routed.length === 0 ? 'Not set' : routed.length === 1 ? 'Goes to 1 station' : `Goes to ${routed.length} stations`}
-                    </span>
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {stations.map(st => {
-                      const on = routed.includes(st.id);
-                      return (
-                        <button
-                          key={st.id}
-                          type="button"
-                          id={`chip-route-${category}-${st.id}`}
-                          aria-pressed={on}
-                          disabled={menuBusy}
-                          onClick={() => toggleCategoryStation(category, st.id)}
-                          className={`text-[11px] font-semibold px-2.5 py-1 rounded-lg border transition-colors cursor-pointer disabled:opacity-60 ${
-                            on ? 'bg-stone-900 text-white border-stone-900' : 'bg-white text-stone-600 border-stone-200 hover:border-stone-400'
-                          }`}
-                        >
-                          {st.name}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-                );
-              })}
-            </div>
-
-            {/* Categories come only from Square (the client asked for no manual add) */}
-            <p className="text-[11px] text-stone-500 border-t border-stone-150 pt-3">
-              Categories come from Square. Import menu adds new ones and removes any deleted in Square.
-            </p>
-
-            <p className="text-[10px] font-mono text-amber-800 bg-amber-50 p-3 rounded-xl border border-amber-200/80 flex items-start gap-1.5 shadow-xs">
-              <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-amber-600" />
-              <span>
-                <strong>Engine Rule:</strong> Unassigned categories default to general kitchen station displays to ensure zero order loss.
-              </span>
-            </p>
-          </div>
-
           {/* What each station shows: categories and single items (like the Lightspeed filter) */}
           {(() => {
             const choices = stations.filter(st => !isPackingStationObj(st));
             const sid = choices.some(st => st.id === menuStationId) ? menuStationId : choices[0]?.id || '';
             const categories = Object.keys(routing);
-            if (!sid || categories.length === 0) return null;
+            if (categories.length === 0) return null;
+            if (!sid) return (
+              <div hidden={!inSection('routing')} className="bg-white border border-stone-200 rounded-xl p-5 space-y-2 shadow-sm" id="station-menu-card">
+                <h3 className="text-sm font-display font-bold text-stone-850 flex items-center gap-2 uppercase tracking-wide">
+                  <ListChecks className="h-4 w-4 text-indigo-600" />
+                  What Each Station Shows
+                </h3>
+                <p className="text-xs text-stone-500 leading-relaxed" id="station-menu-no-stations">
+                  This venue has {categories.length} {categories.length === 1 ? 'category' : 'categories'} from Square. Add a kitchen station under Kitchen stations, then tick what it makes here. Packing &amp; Pass always shows every item.
+                </p>
+              </div>
+            );
             return (
               <div hidden={!inSection('routing')} className="bg-white border border-stone-200 rounded-xl p-5 space-y-4 shadow-sm" id="station-menu-card">
                 <h3 className="text-sm font-display font-bold text-stone-850 flex items-center gap-2 uppercase tracking-wide">
@@ -963,6 +913,10 @@ export const AdminConfig: React.FC<AdminConfigProps> = ({
                   })}
                 </div>
                 {menuMessage && <p className="text-xs font-mono text-stone-700" id="station-menu-message">{menuMessage}</p>}
+                {/* Categories come only from Square (the client asked for no manual add) */}
+                <p className="text-[11px] text-stone-500 border-t border-stone-150 pt-3">
+                  Categories come from Square. Import menu adds new ones and removes any deleted in Square. Packing &amp; Pass always shows every item.
+                </p>
               </div>
             );
           })()}
