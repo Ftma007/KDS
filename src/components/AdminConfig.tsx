@@ -1222,7 +1222,7 @@ function LiveExtrasCards({ extras, section }: { extras: LiveExtras; section: str
           <p className="text-xs text-stone-600">Printing happens only at Packing &amp; Pass, when items are bumped there. Kitchen bumps never print. The two options are independent: use either one, or both.</p>
           {([
             ['wholeOrder', 'Whole order', 'The bump on the order\u2019s last item also prints the whole-order docket.'],
-            ['everyItem', 'Every item', 'Each item bumped at Packing & Pass prints its item docket (one per unit; a combo prints one docket when its last choice is bumped).'],
+            ['everyItem', 'Every item', 'Each item bumped at Packing & Pass prints its item docket (one per unit). A combo choice prints its own docket with the combo\u2019s name, e.g. "Combo 1 - Chicken Supreme".'],
           ] as const).map(([key, label, help]) => (
             <label key={key} className="flex items-start gap-3 py-2.5 border-t border-stone-150 cursor-pointer">
               <input
