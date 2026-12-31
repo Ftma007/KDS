@@ -10,7 +10,7 @@
 
 import { api } from '../api/client';
 import { drawPrint, drawPlainText, PrintPayload } from './render';
-import { toMonoBitmap, starPrntCommands, starGraphicCommands, toBase64 } from './starCommands';
+import { toMonoBitmap, starPrntCommands, starGraphicCommands, escposCommands, toBase64 } from './starCommands';
 
 export interface PrinterTarget { name?: string; ipAddress?: string | null; port?: number; paperWidthMm?: number; commandMode?: string }
 export interface RunnerState { status: 'idle' | 'printing' | 'offline' | 'error'; message?: string }
@@ -36,7 +36,10 @@ export function buildPrintData(job: { payload?: any; content?: string }, printer
   const p = job.payload as PrintPayload | undefined;
   const canvas = p && (p.kind === 'label' || p.kind === 'ticket') ? drawPrint(p, width) : drawPlainText(job.content || '', width);
   const bm = toMonoBitmap(canvas);
-  return toBase64(printer.commandMode === 'stargraphic' ? starGraphicCommands(bm) : starPrntCommands(bm));
+  const cmds = printer.commandMode === 'stargraphic' ? starGraphicCommands(bm)
+    : printer.commandMode === 'escpos' ? escposCommands(bm)
+    : starPrntCommands(bm);
+  return toBase64(cmds);
 }
 
 /** Sends printer commands over the shop network (Android app only). */

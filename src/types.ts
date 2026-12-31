@@ -69,7 +69,7 @@ export interface Printer {
   ipAddress?: string | null; // live: network printer address
   port?: number;
   paperWidthMm?: 58 | 80;
-  commandMode?: 'starprnt' | 'stargraphic';
+  commandMode?: 'starprnt' | 'stargraphic' | 'escpos';
 }
 
 export interface PrintJob {

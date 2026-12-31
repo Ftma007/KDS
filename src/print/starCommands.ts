@@ -3,6 +3,8 @@
 //   starprnt    - StarPRNT raster image (ESC GS S), then feed and partial cut (ESC d 3).
 //                 Default: the earlier test showed the printer accepts StarPRNT text.
 //   stargraphic - Star Graphic raster mode (ESC * r ...), for printers in that mode.
+//   escpos      - ESC/POS raster image (GS v 0), then feed and partial cut (GS V 66 0).
+//                 For Epson and the many printers that follow it (Bixolon, Citizen, Xprinter...).
 
 export interface MonoBitmap { width: number; height: number; bytesPerRow: number; data: Uint8Array }
 
@@ -50,6 +52,19 @@ export function starGraphicCommands(bm: MonoBitmap): Uint8Array {
   }
   out.push(ESC, 0x0c, 0x00); // end of page (runs the end-of-job cut)
   out.push(ESC, 0x2a, 0x72, 0x42); // leave raster mode
+  return Uint8Array.from(out);
+}
+
+export function escposCommands(bm: MonoBitmap): Uint8Array {
+  const out: number[] = [ESC, 0x40]; // initialise
+  const CHUNK = 64; // rows per raster command, small enough for printers with little memory
+  for (let y0 = 0; y0 < bm.height; y0 += CHUNK) {
+    const rows = Math.min(CHUNK, bm.height - y0);
+    out.push(GS, 0x76, 0x30, 0x00, bm.bytesPerRow & 0xff, bm.bytesPerRow >> 8, rows & 0xff, rows >> 8);
+    const start = y0 * bm.bytesPerRow;
+    for (let k = 0; k < rows * bm.bytesPerRow; k++) out.push(bm.data[start + k]);
+  }
+  out.push(GS, 0x56, 0x42, 0x00); // feed to the cutter, partial cut
   return Uint8Array.from(out);
 }
 

@@ -2302,7 +2302,7 @@ export default function App() {
                   printerSetup={BACKEND_CONFIGURED ? {
                     printers,
                     canTestPrint: canPrintHere(),
-                    onSave: async (id: string, body: { ipAddress: string; port: number; paperWidthMm: 58 | 80; commandMode: 'starprnt' | 'stargraphic' }) => {
+                    onSave: async (id: string, body: { ipAddress: string; port: number; paperWidthMm: 58 | 80; commandMode: 'starprnt' | 'stargraphic' | 'escpos' }) => {
                       try { await api.updatePrinter(id, body); await loadLiveData(false); return 'Saved.'; }
                       catch (err) { throw new Error(liveErrorMessage(err)); }
                     },

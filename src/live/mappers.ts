@@ -81,7 +81,7 @@ export function mapPrinter(p: any): Printer {
     ipAddress: p.ipAddress || null,
     port: p.port || 9100,
     paperWidthMm: p.paperWidthMm === 58 ? 58 : 80,
-    commandMode: p.commandMode === 'stargraphic' ? 'stargraphic' : 'starprnt',
+    commandMode: p.commandMode === 'stargraphic' || p.commandMode === 'escpos' ? p.commandMode : 'starprnt',
   };
 }
 

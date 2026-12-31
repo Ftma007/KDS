@@ -68,7 +68,7 @@ interface AdminConfigProps {
   printerSetup?: {
     printers: Printer[];
     canTestPrint: boolean;
-    onSave: (id: string, body: { ipAddress: string; port: number; paperWidthMm: 58 | 80; commandMode: 'starprnt' | 'stargraphic' }) => Promise<string>;
+    onSave: (id: string, body: { ipAddress: string; port: number; paperWidthMm: 58 | 80; commandMode: 'starprnt' | 'stargraphic' | 'escpos' }) => Promise<string>;
     onTestPrint: (printer: Printer) => Promise<string>;
   }; // live only
 }
@@ -425,7 +425,7 @@ export const AdminConfig: React.FC<AdminConfigProps> = ({
             The Packing & Pass screen prints stickers and order tickets straight to this printer over the shop network.
             {!printerSetup.canTestPrint && ' Test print works from the Android app on the screen (a browser cannot reach printers).'}
           </p>
-          <p className="text-xs text-stone-500" id="printer-commands-hint">Star TSP100IV, mC-Print and other current Star printers: Commands StarPRNT. Star Graphic is only for the older TSP100, TSP100II and TSP100III.</p>
+          <p className="text-xs text-stone-500" id="printer-commands-hint">Star TSP100IV, mC-Print and other current Star printers: Commands StarPRNT. Star Graphic is only for the older TSP100, TSP100II and TSP100III. Epson, Bixolon, Citizen, Xprinter and most other receipt printers: Commands ESC/POS.</p>
           {printerSetup.printers.map(p => (
             <React.Fragment key={p.id}>
               <PrinterConnectionRow printer={p} canTestPrint={printerSetup.canTestPrint} onSave={printerSetup.onSave} onTestPrint={printerSetup.onTestPrint} />
@@ -1093,13 +1093,13 @@ export const AdminConfig: React.FC<AdminConfigProps> = ({
 function PrinterConnectionRow({ printer, canTestPrint, onSave, onTestPrint }: {
   printer: Printer;
   canTestPrint: boolean;
-  onSave: (id: string, body: { ipAddress: string; port: number; paperWidthMm: 58 | 80; commandMode: 'starprnt' | 'stargraphic' }) => Promise<string>;
+  onSave: (id: string, body: { ipAddress: string; port: number; paperWidthMm: 58 | 80; commandMode: 'starprnt' | 'stargraphic' | 'escpos' }) => Promise<string>;
   onTestPrint: (printer: Printer) => Promise<string>;
 }) {
   const [ip, setIp] = React.useState(printer.ipAddress || '');
   const [port, setPort] = React.useState(String(printer.port || 9100));
   const [width, setWidth] = React.useState<58 | 80>(printer.paperWidthMm === 58 ? 58 : 80);
-  const [mode, setMode] = React.useState<'starprnt' | 'stargraphic'>(printer.commandMode === 'stargraphic' ? 'stargraphic' : 'starprnt');
+  const [mode, setMode] = React.useState<'starprnt' | 'stargraphic' | 'escpos'>(printer.commandMode === 'stargraphic' || printer.commandMode === 'escpos' ? printer.commandMode : 'starprnt');
   const [busy, setBusy] = React.useState(false);
   const [msg, setMsg] = React.useState<string | null>(null);
   const ipOk = /^(\d{1,3}\.){3}\d{1,3}$/.test(ip.trim()) || /^[a-zA-Z0-9.-]+$/.test(ip.trim());
@@ -1120,10 +1120,11 @@ function PrinterConnectionRow({ printer, canTestPrint, onSave, onTestPrint }: {
           <option value={80}>Paper: 80 mm</option>
           <option value={58}>Paper: 58 mm</option>
         </select>
-        <select id={`select-printer-mode-${printer.id}`} value={mode} onChange={(e) => setMode(e.target.value === 'stargraphic' ? 'stargraphic' : 'starprnt')}
+        <select id={`select-printer-mode-${printer.id}`} value={mode} onChange={(e) => setMode(e.target.value === 'stargraphic' || e.target.value === 'escpos' ? e.target.value : 'starprnt')}
           className="bg-white border border-stone-200 rounded-lg px-2.5 py-1.5">
           <option value="starprnt">Commands: StarPRNT</option>
           <option value="stargraphic">Commands: Star Graphic</option>
+          <option value="escpos">Commands: ESC/POS (Epson and others)</option>
         </select>
       </div>
       <div className="flex flex-wrap gap-2">
