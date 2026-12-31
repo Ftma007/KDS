@@ -10,6 +10,7 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         // Must be registered before super.onCreate so the screens can call it.
         registerPlugin(KdsNativePlugin.class);
+        registerPlugin(KdsUpdatePlugin.class);   // screen updates without a new APK
         super.onCreate(savedInstanceState);
     }
 

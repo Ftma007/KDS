@@ -32,3 +32,27 @@ then the latest run, and download the artifact. It contains `app-release.apk`.
 ## Status
 
 Not yet built or run on a device. The Java was compile-checked only.
+
+## Screen updates without a new APK
+
+From update 32, the app updates its screens by itself. A new APK is only needed when
+the Android part changes (files under `android/`).
+
+- Every build of the screens includes `update/manifest.json`: each file with its
+  SHA-256, when it was built, and the server it talks to. The live site
+  (sufra-kds-live.onrender.com) publishes it with every deploy.
+- The app checks that list a minute after starting and then every 30 minutes. It only
+  takes a build made for the same server and newer than the one running. Every file
+  is checked against its SHA-256; anything wrong and nothing is kept.
+- A downloaded build is used the next time the app starts, never while staff are
+  using the screens. The app keeps its address (https://localhost), so pairing and
+  everything saved on the screen stays.
+- If a new build doesn't start (the screens don't confirm within 45 seconds, or by the
+  next start), the app goes back to the build before it and never tries that one again.
+- Installing any APK starts again from the screens inside that APK.
+- Without internet the app opens with the last build that worked.
+
+Code: `android/.../LiveUpdateCore.java` (download, checks, switch, undo),
+`KdsUpdatePlugin.java` (registered in `MainActivity`), `src/live/screenUpdates.ts`,
+and the `updateManifest` step in `vite.config.ts`. Uses Capacitor's own
+`serverBasePath`. Printing code (`KdsNativePlugin`, `RawSocketPrint`) is unchanged.
