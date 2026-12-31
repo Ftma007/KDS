@@ -40,6 +40,8 @@ export interface OrderItem {
   modifiers?: string[];
   comboName?: string; // live: this item is a choice of a combo
   comboGroup?: string; // live: which combo on the order (two deals never mix)
+  splitGroup?: string; // live: one item made by several stations shares this (shown once at Packing & Pass)
+  sharedStationIds?: string[]; // Packing & Pass only: every station making this shared item
 }
 
 export interface Order {
@@ -54,6 +56,8 @@ export interface Order {
   comboName?: string; // E.g., 'Afghan Feast Combo'
   items: OrderItem[];
   notes?: string;
+  dueAt?: string; // live: pickup / delivery time from Square
+  scheduled?: boolean; // live: a pre-order (pickup scheduled for later, not ASAP)
 }
 
 export interface Printer {
@@ -131,4 +135,46 @@ export function categoryStationIds(routing: Record<string, string | string[]> | 
 export function routingValue(ids: string[]): string | string[] {
   const list = [...new Set(ids.filter(Boolean))];
   return list.length > 1 ? list : list[0] || '';
+}
+
+/** Docket display settings for every screen of a venue (v0.17.0, the client's Lightspeed settings). */
+export interface DocketDisplay {
+  docketAlert1Minutes: number; // header turns amber (0 = never)
+  docketAlert2Minutes: number; // header turns red, urgent (0 = never)
+  preorderDelayEnabled: boolean; // scheduled online orders stay off the screens until shortly before pickup
+  preorderMinutes: number; // how far ahead of pickup they appear
+  preorderSecondsPerDocket: number; // extra lead for every docket already on that screen
+  docketsPerScreen: number; // columns across the screen (0 = as many as fit)
+  longDockets: boolean; // one docket per column, the full height
+  groupItemsBy: 'station' | 'category' | 'none';
+  productFontSize: 'medium' | 'large';
+  noteFontSize: 'medium' | 'large';
+  bumpAllButton: boolean;
+}
+
+/** Same as the server's defaults. */
+export const DEFAULT_DOCKET_DISPLAY: DocketDisplay = {
+  docketAlert1Minutes: 5, docketAlert2Minutes: 8,
+  preorderDelayEnabled: true, preorderMinutes: 120, preorderSecondsPerDocket: 30,
+  docketsPerScreen: 0, longDockets: false, groupItemsBy: 'station',
+  productFontSize: 'medium', noteFontSize: 'medium', bumpAllButton: false,
+};
+
+/** Settings from the server, each checked, falling back to the default. */
+export function docketDisplayFrom(c: any): DocketDisplay {
+  const d = DEFAULT_DOCKET_DISPLAY;
+  const n = (v: any, def: number) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : def);
+  return {
+    docketAlert1Minutes: n(c?.docketAlert1Minutes, d.docketAlert1Minutes),
+    docketAlert2Minutes: n(c?.docketAlert2Minutes, d.docketAlert2Minutes),
+    preorderDelayEnabled: typeof c?.preorderDelayEnabled === 'boolean' ? c.preorderDelayEnabled : d.preorderDelayEnabled,
+    preorderMinutes: n(c?.preorderMinutes, d.preorderMinutes),
+    preorderSecondsPerDocket: n(c?.preorderSecondsPerDocket, d.preorderSecondsPerDocket),
+    docketsPerScreen: n(c?.docketsPerScreen, d.docketsPerScreen),
+    longDockets: typeof c?.longDockets === 'boolean' ? c.longDockets : d.longDockets,
+    groupItemsBy: ['station', 'category', 'none'].includes(c?.groupItemsBy) ? c.groupItemsBy : d.groupItemsBy,
+    productFontSize: c?.productFontSize === 'large' ? 'large' : 'medium',
+    noteFontSize: c?.noteFontSize === 'large' ? 'large' : 'medium',
+    bumpAllButton: typeof c?.bumpAllButton === 'boolean' ? c.bumpAllButton : d.bumpAllButton,
+  };
 }

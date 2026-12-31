@@ -48,6 +48,8 @@ export function mapOrder(o: any): Order {
     status: o.status,
     comboName: o.comboName || undefined,
     notes: o.notes || undefined,
+    dueAt: o.dueAt || undefined,
+    scheduled: !!o.scheduled,
     items: (o.items || []).map(
       (i: any): OrderItem => ({
         id: i.itemId,
@@ -64,6 +66,7 @@ export function mapOrder(o: any): Order {
         modifiers: i.modifiers && i.modifiers.length ? i.modifiers : undefined,
         comboName: i.comboName || undefined,
         comboGroup: i.comboGroup || undefined,
+        splitGroup: i.splitGroup || undefined,
       })
     ),
   };

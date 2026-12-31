@@ -140,30 +140,14 @@ public class KdsNativePlugin extends Plugin {
                     call.resolve(ret);
                     return;
                 }
-                Socket socket = new Socket();
-                try {
-                    socket.connect(new InetSocketAddress(host, port), timeoutMs);
-                } catch (Exception e) {
-                    try { socket.close(); } catch (Exception ignored) { }
-                    ret.put("ok", false);
-                    ret.put("stage", "connect");
-                    ret.put("error", e.getMessage() == null ? e.toString() : e.getMessage());
-                    call.resolve(ret);
-                    return;
-                }
-                try {
-                    socket.setSoTimeout(timeoutMs);
-                    OutputStream out = socket.getOutputStream();
-                    out.write(bytes);
-                    out.flush();
-                    ret.put("ok", true);
-                    ret.put("bytes", bytes.length);
-                } catch (Exception e) {
-                    ret.put("ok", false);
-                    ret.put("stage", "write");
-                    ret.put("error", e.getMessage() == null ? e.toString() : e.getMessage());
-                } finally {
-                    try { socket.close(); } catch (Exception ignored) { }
+                // Reads the printer's status replies while sending, so the whole job arrives (see RawSocketPrint).
+                RawSocketPrint.Result r = RawSocketPrint.send(host, port, bytes, timeoutMs);
+                ret.put("ok", r.ok);
+                if (r.ok) {
+                    ret.put("bytes", r.bytes);
+                } else {
+                    ret.put("stage", r.stage);
+                    ret.put("error", r.error);
                 }
                 call.resolve(ret);
             }

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Order, OrderItem, KDSStation, UserRole, MenuItem, PendingBump, KDSConfig, orderLabel, isPackingStationObj } from '../types';
+import { Order, OrderItem, KDSStation, UserRole, MenuItem, PendingBump, KDSConfig, orderLabel, isPackingStationObj, DocketDisplay, DEFAULT_DOCKET_DISPLAY } from '../types';
 import { Check, Printer, Search, X, ChevronLeft, ChevronRight, Menu as MenuIcon } from 'lucide-react';
 import { formatTime, getDurationMinutes } from '../utils';
 
@@ -40,6 +40,10 @@ interface KDSStationViewProps {
   menuExtras?: React.ReactNode;
   /** Fill the whole window (station app). Otherwise a fixed-height panel inside the console. */
   fullScreen?: boolean;
+  /** Venue's docket display settings (alerts, pre-orders, layout, fonts, bump all). */
+  display?: DocketDisplay;
+  /** Bump (or at Packing & Pass, pack) every remaining unit of an item in one tap. */
+  onBumpAll?: (orderId: string, itemId: string, kind: 'item_prep' | 'item_pack', units: number) => void;
 }
 
 // Modifier presentation (client request): additions first, removals second, allergies last.
@@ -74,9 +78,10 @@ function shortTime(iso: string): string {
 }
 
 /** Ticket header colour by age: blue, yellow at 5 min, red at 10 min (same timings as before). */
-function headerColours(mins: number): [string, string] {
-  if (mins >= 10) return ['#B3141B', '#FFFFFF'];
-  if (mins >= 5) return ['#F2CB61', '#111111'];
+function headerColours(mins: number, firstAlert = 5, secondAlert = 10): [string, string] {
+  // Docket colour alerts (Admin, Docket display): amber at the first alert, red (urgent) at the second.
+  if (secondAlert > 0 && mins >= secondAlert) return ['#B3141B', '#FFFFFF'];
+  if (firstAlert > 0 && mins >= firstAlert) return ['#F2CB61', '#111111'];
   return ['#8CC4EE', '#111111'];
 }
 
@@ -102,6 +107,8 @@ export const KDSStationView: React.FC<KDSStationViewProps> = ({
   alerts,
   menuExtras,
   fullScreen = false,
+  display,
+  onBumpAll,
 }) => {
   const isPackingStation = isPackingStationObj(station);
   // Admin option per station. Packing & Pass always sees every item and order.
@@ -165,14 +172,30 @@ export const KDSStationView: React.FC<KDSStationViewProps> = ({
     [station.id, hasPendingBumpForStation]
   );
 
+  const disp: DocketDisplay = display || DEFAULT_DOCKET_DISPLAY;
   // Show all active orders across all stations
-  const activeOrders = orders.filter(order => {
+  const openOrders = orders.filter(order => {
     if (order.status === 'completed') return false;
     if (isPackingStation) return true; // order-level completion still governs Packing & Pass
     const hasAnyItemForStation = order.items.some(i => i.stationId === station.id);
     if (!hasAnyItemForStation) return showOtherStationItems; // nothing routed here: shown faded for context only when the station's option is On
     return stationHasOutstandingWork(order); // clears once this station's own work here is actually done
   });
+  // Pre-order delay (Admin, Docket display): a scheduled online order appears this many minutes
+  // before its pickup time, plus extra seconds for every docket already on this screen, so a busy
+  // screen sees it earlier. Until then it stays off this screen. Its timer starts when it appears.
+  const nowMs = Date.now();
+  const isWaitingPreorder = (o: Order) => !!(o.scheduled && o.dueAt) && disp.preorderDelayEnabled;
+  const onScreenCount = openOrders.filter(o => !isWaitingPreorder(o) || new Date(o.dueAt!).getTime() - disp.preorderMinutes * 60000 <= nowMs).length;
+  const preorderShowAt = (o: Order) =>
+    new Date(o.dueAt!).getTime() - (disp.preorderMinutes * 60 + disp.preorderSecondsPerDocket * onScreenCount) * 1000;
+  const activeOrders = openOrders.filter(o => !isWaitingPreorder(o) || nowMs >= preorderShowAt(o));
+  /** When this docket's timer starts: when it was placed, or for a pre-order, when it appeared. */
+  const timerStart = (o: Order) => {
+    if (!isWaitingPreorder(o)) return o.createdAt;
+    const shown = preorderShowAt(o);
+    return new Date(Math.max(new Date(o.createdAt).getTime(), Math.min(shown, nowMs))).toISOString();
+  };
   const completedOrders = orders.filter(order => order.status === 'completed');
 
   // History orders relevant to this station (completed orders or active orders with completed/bumped items)
@@ -267,7 +290,8 @@ export const KDSStationView: React.FC<KDSStationViewProps> = ({
     if (!el) return;
     const measure = () => {
       const w = el.clientWidth;
-      const n = Math.max(1, Math.floor((w + COLUMN_GAP) / (TICKET_MIN_WIDTH + COLUMN_GAP)));
+      // Number of dockets across the screen (Admin, Docket display), else as many as fit.
+      const n = disp.docketsPerScreen > 0 ? disp.docketsPerScreen : Math.max(1, Math.floor((w + COLUMN_GAP) / (TICKET_MIN_WIDTH + COLUMN_GAP)));
       setCols(n);
       setPageWidth(w);
       const pages = Math.max(1, Math.round((el.scrollWidth + COLUMN_GAP) / (w + COLUMN_GAP)));
@@ -314,7 +338,33 @@ export const KDSStationView: React.FC<KDSStationViewProps> = ({
 
   const stationNameOf = (stationId: string) => allStations.find(s => s.id === stationId)?.name || 'Kitchen Station';
 
+  // Packing & Pass: an item made by several stations is one item, so it shows once (client).
+  // Its progress is the slowest part's, and packing it confirms every part (as on the server).
+  const onePerSharedItem = (items: OrderItem[]): OrderItem[] => {
+    const out: OrderItem[] = [];
+    const seen = new Map<string, number>();
+    for (const it of items) {
+      if (!it.splitGroup) { out.push(it); continue; }
+      const at = seen.get(it.splitGroup);
+      if (at === undefined) {
+        seen.set(it.splitGroup, out.length);
+        out.push({ ...it, sharedStationIds: [it.stationId] });
+      } else {
+        const m = out[at];
+        out[at] = {
+          ...m,
+          completedQuantity: Math.min(m.completedQuantity, it.completedQuantity),
+          packedQuantity: Math.min(m.packedQuantity, it.packedQuantity),
+          status: m.status === 'recalled' || it.status === 'recalled' ? 'recalled' : m.status,
+          sharedStationIds: [...(m.sharedStationIds || []), it.stationId],
+        };
+      }
+    }
+    return out;
+  };
+
   // One item row: quantity, name, modifiers in red, and the action or status on the right.
+  const bigProduct = disp.productFontSize === 'large';
   const renderItem = (order: Order, item: OrderItem) => {
     const isMyStationItem = item.stationId === station.id;
     const isPrepCompleted = item.completedQuantity >= item.quantity;
@@ -339,8 +389,21 @@ export const KDSStationView: React.FC<KDSStationViewProps> = ({
           </button>
         ) : null;
         done = isPrepCompleted && !pb;
+        const left = item.quantity - item.completedQuantity;
+        // Bump all (Admin, Docket display): every remaining unit of this item in one tap.
+        const all = disp.bumpAllButton && onBumpAll && left > 1 ? (
+          <button
+            type="button"
+            id={`btn-bump-all-${order.id}-${item.id}`}
+            onClick={() => onBumpAll(order.id, item.id, 'item_prep', left)}
+            className="min-h-9 py-1 px-3 rounded-md text-xs font-extrabold leading-tight text-center cursor-pointer active:scale-95 transition-transform"
+            style={{ background: '#14633A', color: '#FFFFFF' }}
+          >
+            {`Bump all ${left}`}
+          </button>
+        ) : null;
         // Bump stays on top and Undo sits under it, so repeated taps on Bump never hit Undo (client request).
-        right = <>{bump}{pb && undoButton(pb)}</>;
+        right = <>{bump}{all}{pb && undoButton(pb)}</>;
       } else {
         done = isPrepCompleted;
         right = isPrepCompleted ? null : pill(`Cooking ${item.completedQuantity}/${item.quantity}`, '#E0E0E0', '#444444');
@@ -359,9 +422,21 @@ export const KDSStationView: React.FC<KDSStationViewProps> = ({
         </button>
       ) : null;
       done = isPackedCompleted && !pb;
+      const packAll = disp.bumpAllButton && onBumpAll && readyToPackQty > 1 ? (
+        <button
+          type="button"
+          id={`btn-pack-all-${order.id}-${item.id}`}
+          onClick={() => onBumpAll(order.id, item.id, 'item_pack', readyToPackQty)}
+          className="min-h-9 py-1 px-3 rounded-md text-xs font-extrabold leading-tight text-center cursor-pointer active:scale-95 transition-transform"
+          style={{ background: '#173E96', color: '#FFFFFF' }}
+        >
+          {`Pack all ${readyToPackQty}`}
+        </button>
+      ) : null;
       right = (
         <>
           {pack}
+          {packAll}
           {pb && undoButton(pb)}
           {!pb && !pack && !isPackedCompleted && pill(`Cooking ${item.completedQuantity}/${item.quantity}`, '#FBE7B5', '#5C4100')}
         </>
@@ -371,13 +446,18 @@ export const KDSStationView: React.FC<KDSStationViewProps> = ({
     const grey = done || (!isPackingStation && !isMyStationItem);
     return (
       <div key={item.id} className="flex items-start gap-2.5 px-2.5 py-[5px] min-h-[34px]" style={{ breakInside: 'avoid', color: grey ? DONE_GREY : t.cardText }}>
-        <span className="w-[18px] text-[15px] font-bold leading-6 shrink-0">{item.quantity}</span>
-        <span className="flex-1 min-w-[42%] leading-6">
-          <span className="block text-[15px] font-semibold break-words">{item.name}</span>
+        <span className={`${bigProduct ? 'w-[24px] text-[19px] leading-7' : 'w-[18px] text-[15px] leading-6'} font-bold shrink-0`}>{item.quantity}</span>
+        <span className={`flex-1 min-w-[42%] ${bigProduct ? 'leading-7' : 'leading-6'}`}>
+          <span className={`block ${bigProduct ? 'text-[19px]' : 'text-[15px]'} font-semibold break-words`}>{item.name}</span>
+          {isPackingStation && item.sharedStationIds && item.sharedStationIds.length > 1 && (
+            <span className="block text-[11px] leading-4" style={{ color: DONE_GREY }} data-shared-item>
+              Made by {item.sharedStationIds.map(stationNameOf).join(' and ')}
+            </span>
+          )}
           {item.modifiers && item.modifiers.length > 0 && sortModifiersForDisplay(item.modifiers).map((mod, i) => (
             <span
               key={i}
-              className={`block text-sm leading-5 break-words ${classifyModifier(mod) === 'allergy' ? 'font-extrabold uppercase' : ''}`}
+              className={`block ${disp.noteFontSize === 'large' ? 'text-[17px] leading-6' : 'text-sm leading-5'} break-words ${classifyModifier(mod) === 'allergy' ? 'font-extrabold uppercase' : ''}`}
               style={{ color: grey ? DONE_GREY : MOD_RED }}
             >
               {mod}
@@ -393,8 +473,32 @@ export const KDSStationView: React.FC<KDSStationViewProps> = ({
     );
   };
 
-  // A group of items under its station name ("This station" / "Other station", or item count at Packing & Pass).
+  // Group products by (Admin, Docket display): station (as approved), category, or none.
+  const categoryOf = (item: OrderItem) => menuItems.find(m => m.id === item.menuItemId)?.category || 'Other';
   const renderSections = (order: Order, items: OrderItem[]) => {
+    if (disp.groupItemsBy === 'none') {
+      return items.length ? (
+        <div style={{ borderTop: `1px solid ${t.line}` }} className="pt-1">{items.map((item) => renderItem(order, item))}</div>
+      ) : null;
+    }
+    if (disp.groupItemsBy === 'category') {
+      const byCat = new Map<string, OrderItem[]>();
+      items.forEach((item) => { const c = categoryOf(item); if (!byCat.has(c)) byCat.set(c, []); byCat.get(c)!.push(item); });
+      return Array.from(byCat.entries()).map(([cat, groupItems]) => (
+        <div key={cat} data-category-group={cat}>
+          <div className="flex justify-between items-center px-2.5 pt-[7px] pb-[3px]" style={{ borderTop: `1px solid ${t.line}` }}>
+            <span className="text-sm font-bold" style={{ color: t.cardText }}>{cat}</span>
+            {pill(`${groupItems.length} ${groupItems.length === 1 ? 'item' : 'items'}`, '#E0E0E0', '#333333')}
+          </div>
+          {groupItems.map((item) => renderItem(order, item))}
+        </div>
+      ));
+    }
+    return renderStationSections(order, items);
+  };
+
+  // A group of items under its station name ("This station" / "Other station", or item count at Packing & Pass).
+  const renderStationSections = (order: Order, items: OrderItem[]) => {
     const groupMap = new Map<string, OrderItem[]>();
     items.forEach((item) => {
       if (!groupMap.has(item.stationId)) groupMap.set(item.stationId, []);
@@ -435,10 +539,12 @@ export const KDSStationView: React.FC<KDSStationViewProps> = ({
     );
   };
 
-  const renderTicket = (order: Order) => {
-    const elapsedMins = getDurationMinutes(order.createdAt);
-    const [hbg, hfg] = headerColours(elapsedMins);
-    const visibleItems = showOtherStationItems ? order.items : order.items.filter(i => i.stationId === station.id);
+  const renderTicket = (order: Order, index = 0) => {
+    const elapsedMins = getDurationMinutes(timerStart(order));
+    const [hbg, hfg] = headerColours(elapsedMins, disp.docketAlert1Minutes, disp.docketAlert2Minutes);
+    const visibleItems = isPackingStation
+      ? onePerSharedItem(order.items)
+      : showOtherStationItems ? order.items : order.items.filter(i => i.stationId === station.id);
 
     // Combos inside a mixed order: each combo gets its strip with its own progress.
     const comboCards: { key: string; name: string; items: OrderItem[] }[] = [];
@@ -467,7 +573,12 @@ export const KDSStationView: React.FC<KDSStationViewProps> = ({
         id={`kds-ticket-${order.id}`}
         data-ticket={order.id}
         className="rounded-md overflow-hidden mb-2"
-        style={{ breakInside: tallTickets.split(',').includes(order.id) ? 'auto' : 'avoid', background: t.card, color: t.cardText, opacity: isFadedEmpty ? 0.72 : 1 }}
+        style={{
+          breakInside: tallTickets.split(',').includes(order.id) ? 'auto' : 'avoid',
+          // Long dockets (Admin, Docket display): one docket per column, using the full height.
+          ...(disp.longDockets && index > 0 ? { breakBefore: 'column' as const } : {}),
+          background: t.card, color: t.cardText, opacity: isFadedEmpty ? 0.72 : 1,
+        }}
       >
         <div className="px-2.5 pt-2 pb-[7px]" style={{ background: hbg, color: hfg }}>
           <div className="flex justify-between items-baseline gap-2">
@@ -475,7 +586,7 @@ export const KDSStationView: React.FC<KDSStationViewProps> = ({
             <span className="text-sm font-bold text-right break-words min-w-0">{order.customerName}</span>
           </div>
           <div className="flex justify-between text-xs font-medium mt-0.5 gap-2">
-            <span>{elapsedMins}m · {shortTime(order.createdAt)}</span>
+            <span>{elapsedMins}m · {shortTime(order.createdAt)}{order.scheduled && order.dueAt ? ` · Pickup ${shortTime(order.dueAt)}` : ''}</span>
             <span>{order.source}</span>
           </div>
         </div>
@@ -487,7 +598,7 @@ export const KDSStationView: React.FC<KDSStationViewProps> = ({
         </div>
 
         {order.notes && (
-          <div className="px-2.5 pt-0.5 pb-1.5 text-[13px] font-bold" style={{ color: '#B3141B' }}>Note: {order.notes}</div>
+          <div className={`px-2.5 pt-0.5 pb-1.5 font-bold ${disp.noteFontSize === 'large' ? 'text-[17px] leading-6' : 'text-[13px]'}`} style={{ color: '#B3141B' }}>Note: {order.notes}</div>
         )}
 
         {!hasMyStationItems && (

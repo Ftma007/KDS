@@ -1,8 +1,9 @@
 import React from 'react';
-import { KDSConfig, KDSStation, Printer, MenuItem, isPackingStationObj, categoryStationIds, routingValue } from '../types';
+import { KDSConfig, KDSStation, Printer, MenuItem, isPackingStationObj, categoryStationIds, routingValue, DocketDisplay } from '../types';
 import { Settings, Save, Plus, Trash2, Printer as PrinterIcon, Eye, Link2, ListChecks, ChevronDown, ChevronRight } from 'lucide-react';
 import { api } from '../api/client';
 import { SecurityPanel } from './SecurityPanel';
+import { DocketDisplayCard } from './DocketDisplayCard';
 
 interface AdminConfigProps {
   config: KDSConfig;
@@ -37,6 +38,7 @@ interface AdminConfigProps {
   liveExtras?: {
     stockSync: { enabled: boolean; connected: boolean; writeAccess: boolean; onToggle: (on: boolean) => Promise<string>; onAllowWrite?: () => Promise<{ message: string; url: string }>; onCheck?: () => Promise<string> };
     printing?: { everyItem: boolean; wholeOrder: boolean; onChange: (patch: { everyItem?: boolean; wholeOrder?: boolean }) => Promise<string> };
+    display?: { value: DocketDisplay; onSave: (next: DocketDisplay) => Promise<string> };
     combos: { current: string[]; onPreview: (text: string) => Promise<{ matched: string[]; unknown: string[] }>; onSave: (text: string) => Promise<string> };
     onChangePassword: (currentPassword: string, newPassword: string) => Promise<string>;
     venues?: {
@@ -277,12 +279,13 @@ export const AdminConfig: React.FC<AdminConfigProps> = ({
     { name: 'SQUARE', items: [
       ...(square ? [{ key: 'square', label: 'Square', blurb: 'Connect this venue\u2019s Square business so its orders come straight to the screens.' }] : []),
       ...(liveExtras ? [{ key: 'oos', label: 'Out of stock in Square', blurb: 'When on, marking an item out of stock on the KDS also marks it sold out in Square, and back in stock makes it available again.' }] : []),
-      ...(liveExtras ? [{ key: 'combos', label: 'Combo items', blurb: 'Combos made in Square are picked up automatically. This list is only for deals made with modifiers.' }] : []),
+      // Combo items (deals made with modifiers) removed from the menu: combos come from Square automatically (client, Dec 2026).
     ] },
     { name: 'KITCHEN', items: [
       { key: 'stations', label: 'Kitchen stations', blurb: 'Station names, printer, colour, label printing, other stations\u2019 items, independent bumping, and order on screen.' },
       { key: 'routing', label: 'Routing', blurb: 'Pick a station and tick what it makes: a whole category (new items added in Square follow it) or single items. A category or item can go to more than one station. Packing & Pass always shows every item.' },
       { key: 'timing', label: 'Timing & undo', blurb: 'How long a bump can be undone before anything prints and the customer screen updates.' },
+      ...(liveExtras?.display ? [{ key: 'display', label: 'Docket display', blurb: 'Docket colour alerts, pre-orders, and how dockets show on every screen of this venue: how many across, long dockets, grouping, font sizes and the Bump all button.' }] : []),
       { key: 'empty', label: 'Empty orders', blurb: 'How orders with nothing for a station show on that station\u2019s screen.' },
       ...(onClearActiveOrders ? [{ key: 'orders', label: 'Current orders', blurb: 'Clear every order on the screens without printing anything.' }] : []),
     ] },
@@ -422,6 +425,7 @@ export const AdminConfig: React.FC<AdminConfigProps> = ({
             The Packing & Pass screen prints stickers and order tickets straight to this printer over the shop network.
             {!printerSetup.canTestPrint && ' Test print works from the Android app on the screen (a browser cannot reach printers).'}
           </p>
+          <p className="text-xs text-stone-500" id="printer-commands-hint">Star TSP100IV, mC-Print and other current Star printers: Commands StarPRNT. Star Graphic is only for the older TSP100, TSP100II and TSP100III.</p>
           {printerSetup.printers.map(p => (
             <React.Fragment key={p.id}>
               <PrinterConnectionRow printer={p} canTestPrint={printerSetup.canTestPrint} onSave={printerSetup.onSave} onTestPrint={printerSetup.onTestPrint} />
@@ -433,6 +437,7 @@ export const AdminConfig: React.FC<AdminConfigProps> = ({
       {liveExtras?.venues && <VenueCards v={liveExtras.venues} section={section} />}
       {liveExtras && <LiveExtrasCards extras={liveExtras} section={section} />}
       {liveExtras && <SecurityPanel hidden={!inSection('security')} />}
+      {liveExtras?.display && <DocketDisplayCard hidden={!inSection('display')} value={liveExtras.display.value} onSave={liveExtras.display.onSave} />}
 
       {/* Current orders (live system only): clear everything on the screens without printing */}
       {onClearActiveOrders && (

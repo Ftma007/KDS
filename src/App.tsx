@@ -1,5 +1,5 @@
 import React from 'react';
-import { Order, OrderItem, KDSStation, Printer, PrintJob, AuditLog, KDSConfig, UserRole, MenuItem, PendingBump, isPackingStationObj } from './types';
+import { Order, OrderItem, KDSStation, Printer, PrintJob, AuditLog, KDSConfig, UserRole, MenuItem, PendingBump, isPackingStationObj, DocketDisplay, DEFAULT_DOCKET_DISPLAY, docketDisplayFrom } from './types';
 import { api, getAdminToken, setAdminToken, getAdminVenueId, setAdminVenueId, setDeviceCredential, getDeviceCredential, ApiError, BACKEND_CONFIGURED, checkServerHealth, SquareStatus, AdminLoginResult, setAdminSessionEndedHandler } from './api/client';
 import { mapStations, mapMenuItem, mapOrder, mapPrinter, applyServerConfig, mapAuditLog } from './live/mappers';
 import { startPrintRunner, canPrintHere, buildPrintData, sendToPrinter, testPrintPayload, RunnerState } from './print/runner';
@@ -428,6 +428,7 @@ export default function App() {
     const [st, cf, mn, pr] = await Promise.all([api.getStations(), api.getConfig(), api.getMenu(), api.getPrinters()]);
     setSyncStockToSquare(!!cf.config?.syncStockToSquare);
     setPrintOpts({ everyItem: cf.config?.printItemOnPack !== false, wholeOrder: cf.config?.printOrderOnPack !== false });
+    setDocketDisplay(docketDisplayFrom(cf.config));
     setAlertSettings({ enabled: !!cf.config?.alertsEnabled, emails: cf.config?.alertEmails || [], emailReady: !!(cf as any).emailReady,
       sender: { email: cf.config?.alertFromEmail || '', passwordSet: !!cf.config?.alertFromPasswordSet, host: cf.config?.alertSmtpHost || 'smtp.gmail.com', port: cf.config?.alertSmtpPort || 465 } });
     const stations = mapStations(st.stations);
@@ -1094,6 +1095,22 @@ export default function App() {
   };
 
   // --- BUMPING EVENT HANDLERS (With Configurable 0/3/5/10s Grace Period) ---
+  // Docket display settings for every screen of the venue (Admin, Docket display).
+  const [docketDisplay, setDocketDisplay] = React.useState<DocketDisplay>(DEFAULT_DOCKET_DISPLAY);
+
+  // Bump all: the same as tapping Bump (or Pack) once per remaining unit, one after another,
+  // so every unit keeps its own undo and server step exactly as before.
+  const bumpRefs = React.useRef<{ prep: (o: string, i: string) => void; pack: (o: string, i: string) => void } | null>(null);
+  const handleBumpAll = (orderId: string, itemId: string, kind: 'item_prep' | 'item_pack', units: number) => {
+    for (let k = 0; k < units; k++) {
+      window.setTimeout(() => {
+        const r = bumpRefs.current;
+        if (!r) return;
+        if (kind === 'item_prep') r.prep(orderId, itemId); else r.pack(orderId, itemId);
+      }, k * 80);
+    }
+  };
+
   const handleItemBump = (orderId: string, itemId: string) => {
     if (BACKEND_CONFIGURED) { liveBump('item_prep', orderId, itemId); return; }
     const targetOrder = orders.find(o => o.id === orderId);
@@ -1287,6 +1304,9 @@ export default function App() {
       );
     }
   };
+
+  // Latest bump handlers for Bump all (each call sees the current orders).
+  bumpRefs.current = { prep: handleItemBump, pack: handlePackingItemBump };
 
   const handleOrderComplete = (orderId: string) => {
     if (BACKEND_CONFIGURED) { showLiveNotice('On the live system an order completes by itself when its last item is confirmed at Packing & Pass.'); return; }
@@ -1837,6 +1857,8 @@ export default function App() {
             onToggleStock={handleStockToggle}
             onItemBump={handleItemBump}
             onPackingItemBump={handlePackingItemBump}
+            display={docketDisplay}
+            onBumpAll={handleBumpAll}
             onOrderComplete={handleOrderComplete}
             onOrderRecall={handleOrderRecall}
             onItemRecall={handleItemRecall}
@@ -2131,6 +2153,8 @@ export default function App() {
                     onToggleStock={handleStockToggle}
                     onItemBump={handleItemBump}
                     onPackingItemBump={handlePackingItemBump}
+                    display={docketDisplay}
+                    onBumpAll={handleBumpAll}
                     onOrderComplete={handleOrderComplete}
                     onOrderRecall={handleOrderRecall}
                     onItemRecall={handleItemRecall}
@@ -2192,6 +2216,8 @@ export default function App() {
                       onToggleStock={handleStockToggle}
                       onItemBump={handleItemBump}
                       onPackingItemBump={handlePackingItemBump}
+                      display={docketDisplay}
+                      onBumpAll={handleBumpAll}
                       onOrderComplete={handleOrderComplete}
                       onOrderRecall={handleOrderRecall}
                       onItemRecall={handleItemRecall}
@@ -2305,6 +2331,16 @@ export default function App() {
                         } catch (err) { throw new Error(liveErrorMessage(err)); }
                       },
                       onCheck: async () => { await refreshSquare(); return 'Checked.'; },
+                    },
+                    display: {
+                      value: docketDisplay,
+                      onSave: async (next: DocketDisplay) => {
+                        try {
+                          await api.updateConfig(next as any);
+                          setDocketDisplay(next);
+                          return 'Saved. Every screen of this venue updates in a few seconds.';
+                        } catch (err) { throw new Error(liveErrorMessage(err)); }
+                      },
                     },
                     printing: {
                       everyItem: printOpts.everyItem,
