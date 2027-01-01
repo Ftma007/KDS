@@ -32,6 +32,9 @@ export function mapMenuItem(m: any): MenuItem {
     hasItemRouting: !!m.hasItemRouting,
     isCombo: !!m.isCombo,
     inStock: m.inStock !== false,
+    variations: Array.isArray(m.variations)
+      ? m.variations.map((v: any) => ({ id: String(v.id), name: String(v.name || ''), price: Number(v.price || 0), inStock: v.inStock !== false }))
+      : undefined,
   };
 }
 

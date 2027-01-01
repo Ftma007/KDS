@@ -1,10 +1,10 @@
 import React from 'react';
-import { MenuItem, UserRole } from '../types';
+import { MenuItem, UserRole, listedVariations } from '../types';
 import { RefreshCw, Search } from 'lucide-react';
 
 interface StockManagerProps {
   menuItems: MenuItem[];
-  onStockToggle: (itemId: string, inStock: boolean) => void;
+  onStockToggle: (itemId: string, inStock: boolean, variationId?: string) => void;
   currentUserRole: UserRole;
 }
 
@@ -18,7 +18,7 @@ export const StockManager: React.FC<StockManagerProps> = ({
   const [isSyncing, setIsSyncing] = React.useState(false);
   const isAuthorized = currentUserRole === 'administrator';
 
-  const handleToggle = (itemId: string, currentInStock: boolean) => {
+  const handleToggle = (itemId: string, currentInStock: boolean, variationId?: string) => {
     if (!isAuthorized) {
       setPermissionError('Admin login is required to modify item availability.');
       setTimeout(() => setPermissionError(null), 4000);
@@ -26,7 +26,7 @@ export const StockManager: React.FC<StockManagerProps> = ({
     }
 
     // Toggle stock state in KDS
-    onStockToggle(itemId, !currentInStock);
+    onStockToggle(itemId, !currentInStock, variationId);
 
     // Simulate instant synchronisation to Square POS Catalog
     setIsSyncing(true);
@@ -35,7 +35,8 @@ export const StockManager: React.FC<StockManagerProps> = ({
     setTimeout(() => {
       setIsSyncing(false);
       const updatedItem = menuItems.find(i => i.id === itemId);
-      setSuccessMessage(`${updatedItem?.name} is now ${!currentInStock ? 'in stock' : 'out of stock'}.`);
+      const v = variationId ? updatedItem?.variations?.find(x => x.id === variationId) : undefined;
+      setSuccessMessage(`${updatedItem?.name}${v ? ` (${v.name})` : ''} is now ${!currentInStock ? 'in stock' : 'out of stock'}.`);
       setTimeout(() => setSuccessMessage(null), 3000);
     }, 1200);
   };
@@ -50,6 +51,14 @@ export const StockManager: React.FC<StockManagerProps> = ({
     return Array.from(m.entries());
   }, [shown]);
   const [foldedCats, setFoldedCats] = React.useState<string[]>([]);
+  // Sizes / bases from Square: each has its own stock; the card's button still covers the whole item.
+  const outCount = (m: MenuItem) => listedVariations(m).filter(v => !v.inStock).length;
+  const priceText = (m: MenuItem) => {
+    const prices = listedVariations(m).map(v => v.price);
+    if (!prices.length) return `$${m.price.toFixed(2)}`;
+    const lo = Math.min(...prices), hi = Math.max(...prices);
+    return lo === hi ? `$${lo.toFixed(2)}` : `$${lo.toFixed(2)} - $${hi.toFixed(2)}`;
+  };
 
   return (
     <div className="space-y-4" id="menu-stock">
@@ -90,7 +99,7 @@ export const StockManager: React.FC<StockManagerProps> = ({
       {/* Grouped under the Square categories, like the Routing page (client). A category can be folded away. */}
       <div className="space-y-5" id="stock-categories">
         {groups.map(([cat, items]) => {
-          const out = items.filter(i => !i.inStock).length;
+          const out = items.filter(i => !i.inStock || outCount(i) > 0).length;
           const folded = !query.trim() && foldedCats.includes(cat);
           return (
             <section key={cat} id={`stock-category-${cat.replace(/[^A-Za-z0-9]+/g, '-')}`} data-stock-category={cat}>
@@ -113,15 +122,37 @@ export const StockManager: React.FC<StockManagerProps> = ({
                 <div className="flex justify-between items-start gap-2">
                   <div className="min-w-0">
                     <div className="text-base font-bold leading-tight break-words">{item.name}</div>
-                    <div className="text-[13px]" style={{ color: 'var(--c-sub)' }}>${item.price.toFixed(2)}</div>
+                    <div className="text-[13px]" style={{ color: 'var(--c-sub)' }}>{priceText(item)}</div>
                   </div>
                   <span
                     className="text-[11px] font-bold px-2 py-[3px] rounded-full whitespace-nowrap"
-                    style={item.inStock ? { background: 'var(--c-ok-bg)', color: 'var(--c-ok)' } : { background: 'var(--c-bad-bg)', color: 'var(--c-bad)' }}
+                    style={item.inStock && !outCount(item) ? { background: 'var(--c-ok-bg)', color: 'var(--c-ok)' } : { background: 'var(--c-bad-bg)', color: 'var(--c-bad)' }}
                   >
-                    {item.inStock ? 'In stock' : 'Out of stock'}
+                    {!item.inStock ? 'Out of stock' : outCount(item) ? `${outCount(item)} of ${listedVariations(item).length} out` : 'In stock'}
                   </span>
                 </div>
+                {listedVariations(item).length > 0 && (
+                  <div className="space-y-1.5" data-stock-variations={item.id}>
+                    {listedVariations(item).map(v => (
+                      <div key={v.id} className="flex items-center justify-between gap-2" data-stock-variation={v.id}>
+                        <span className="text-[13px] min-w-0 break-words" style={{ color: v.inStock ? 'var(--c-text)' : 'var(--c-bad)' }}>
+                          {v.name || 'Variation'} · ${v.price.toFixed(2)}{v.inStock ? '' : ' · Out of stock'}
+                        </span>
+                        <button
+                          id={`btn-stock-var-${item.id}-${v.id}`}
+                          onClick={() => handleToggle(item.id, v.inStock, v.id)}
+                          disabled={!isAuthorized}
+                          className="h-8 px-2.5 rounded-md text-xs font-bold whitespace-nowrap cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 border shrink-0"
+                          style={v.inStock
+                            ? { background: 'var(--c-surface)', color: 'var(--c-text)', borderColor: 'var(--c-line)' }
+                            : { background: '#1F8A4C', color: '#FFFFFF', borderColor: '#1F8A4C' }}
+                        >
+                          {v.inStock ? 'Mark out' : 'Restore'}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
                 <button
                   id={`btn-stock-toggle-${item.id}`}
                   onClick={() => handleToggle(item.id, item.inStock)}

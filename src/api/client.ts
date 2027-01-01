@@ -194,8 +194,8 @@ export const api = {
 
   // --- Menu (a station marks its own items out of stock; Packing & Pass and Admin any) ---
   getMenu: () => request<{ items: any[] }>('/menu'),
-  setStock: (itemId: string, inStock: boolean) =>
-    request<{ item: any }>(`/menu/${itemId}/stock`, { method: 'PATCH', body: { inStock } }),
+  setStock: (itemId: string, inStock: boolean, variationId?: string) =>
+    request<{ item: any }>(`/menu/${itemId}/stock`, { method: 'PATCH', body: variationId ? { inStock, variationId } : { inStock } }),
 
   // --- Orders ---
   getOrders: (params?: { filter?: string; q?: string }) => {

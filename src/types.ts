@@ -10,6 +10,26 @@ export interface MenuItem {
   stationIds?: string[]; // live: every station that makes this item (item routing, else its category's station)
   hasItemRouting?: boolean;
   isCombo?: boolean; // live: Admin marked this item as a combo
+  variations?: MenuVariation[]; // live: sizes / bases from Square, each with its own stock
+}
+
+export interface MenuVariation {
+  id: string;
+  name: string;
+  price: number;
+  inStock: boolean;
+}
+
+/** Variations worth listing: an item with one variation ("Regular") is just the item. */
+export const listedVariations = (m: MenuItem): MenuVariation[] => (m.variations && m.variations.length > 1 ? m.variations : []);
+
+/** The item after marking one variation, or the whole item with every variation, in or out of stock. */
+export function withStock(m: MenuItem, inStock: boolean, variationId?: string): MenuItem {
+  if (variationId) {
+    const variations = (m.variations || []).map(v => (v.id === variationId ? { ...v, inStock } : v));
+    return { ...m, variations, inStock: variations.some(v => v.inStock) };
+  }
+  return { ...m, inStock, variations: m.variations?.map(v => ({ ...v, inStock })) };
 }
 
 export interface KDSStation {

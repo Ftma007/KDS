@@ -1,5 +1,5 @@
 import React from 'react';
-import { Order, OrderItem, KDSStation, UserRole, MenuItem, PendingBump, KDSConfig, orderLabel, isPackingStationObj, DocketDisplay, DEFAULT_DOCKET_DISPLAY } from '../types';
+import { Order, OrderItem, KDSStation, UserRole, MenuItem, PendingBump, KDSConfig, orderLabel, isPackingStationObj, DocketDisplay, DEFAULT_DOCKET_DISPLAY, listedVariations } from '../types';
 import { Check, Printer, Search, X, ChevronLeft, ChevronRight, Menu as MenuIcon } from 'lucide-react';
 import { formatTime, getDurationMinutes } from '../utils';
 
@@ -19,7 +19,7 @@ interface KDSStationViewProps {
   station: KDSStation;
   orders: Order[];
   menuItems?: MenuItem[];
-  onToggleStock?: (itemId: string) => void;
+  onToggleStock?: (itemId: string, inStock?: boolean, variationId?: string) => void;
   onItemBump: (orderId: string, itemId: string) => void;
   onPackingItemBump?: (orderId: string, itemId: string) => void;
   onOrderComplete: (orderId: string) => void; // for packing station fallback
@@ -363,6 +363,14 @@ export const KDSStationView: React.FC<KDSStationViewProps> = ({
     return out;
   };
 
+  // Kitchen station showing other stations' items: an item shared with other stations is one item,
+  // shown once, as this station's (client: "one unique item on all screens, it shouldn't double
+  // up"). Items made elsewhere also show once, even when several other stations share them.
+  const oneOfEachItemHere = (items: OrderItem[]): OrderItem[] => {
+    const mine = new Set(items.filter(i => i.stationId === station.id && i.splitGroup).map(i => i.splitGroup));
+    return onePerSharedItem(items.filter(i => i.stationId === station.id || !(i.splitGroup && mine.has(i.splitGroup))));
+  };
+
   // One item row: quantity, name, modifiers in red, and the action or status on the right.
   const bigProduct = disp.productFontSize === 'large';
   const renderItem = (order: Order, item: OrderItem) => {
@@ -544,7 +552,7 @@ export const KDSStationView: React.FC<KDSStationViewProps> = ({
     const [hbg, hfg] = headerColours(elapsedMins, disp.docketAlert1Minutes, disp.docketAlert2Minutes);
     const visibleItems = isPackingStation
       ? onePerSharedItem(order.items)
-      : showOtherStationItems ? order.items : order.items.filter(i => i.stationId === station.id);
+      : showOtherStationItems ? oneOfEachItemHere(order.items) : order.items.filter(i => i.stationId === station.id);
 
     // Combos inside a mixed order: each combo gets its strip with its own progress.
     const comboCards: { key: string; name: string; items: OrderItem[] }[] = [];
@@ -603,7 +611,7 @@ export const KDSStationView: React.FC<KDSStationViewProps> = ({
 
         {!hasMyStationItems && (
           <div className="px-2.5 pt-1 pb-2.5 text-[13px] flex items-start justify-between gap-2" style={{ color: t.sub }}>
-            <span>Nothing for {station.name}. {order.items.length} {order.items.length === 1 ? 'item' : 'items'} at {otherStationNames}.</span>
+            <span>Nothing for {station.name}. {onePerSharedItem(order.items).length} {onePerSharedItem(order.items).length === 1 ? 'item' : 'items'} at {otherStationNames}.</span>
             {isFadedEmpty && showOtherStationItems && (
               <button type="button" onClick={() => toggleOrderCollapse(order.id)} className="text-xs font-semibold underline shrink-0 cursor-pointer">
                 {isCompact ? 'Show items' : 'Compact'}
@@ -1012,26 +1020,55 @@ export const KDSStationView: React.FC<KDSStationViewProps> = ({
               />
             </label>
             <div className="overflow-y-auto max-h-[380px]">
-              {menuItems
-                .filter(i => isPackingStation || (i.stationIds && i.stationIds.length ? i.stationIds.includes(station.id) : i.stationId === station.id)) // each station: only items it makes; Packing & Pass: all
-                .filter(i => i.name.toLowerCase().includes(stockSearchQuery.toLowerCase()) || i.category.toLowerCase().includes(stockSearchQuery.toLowerCase()))
-                .map(item => (
-                  <div key={item.id} className="flex items-center justify-between gap-3 py-2.5" style={{ borderBottom: `1px solid ${t.panelLine}` }}>
-                    <div className="min-w-0">
-                      <span className="block text-[15px] font-semibold">{item.name}</span>
-                      <span className="block text-xs" style={{ color: t.panelSub }}>{item.category} · ${item.price.toFixed(2)}{item.inStock ? '' : ' · Out of stock'}</span>
-                    </div>
-                    <button
-                      type="button"
-                      id={`btn-kds-toggle-stock-${item.id}`}
-                      onClick={() => onToggleStock && onToggleStock(item.id)}
-                      className="h-10 px-3.5 rounded-lg text-[13px] font-bold whitespace-nowrap cursor-pointer shrink-0"
-                      style={item.inStock ? { border: `1px solid ${t.panelLine}`, color: t.panelText } : { background: '#1F8A4C', color: '#FFFFFF' }}
-                    >
-                      {item.inStock ? 'Mark out of stock' : 'Restore in stock'}
-                    </button>
+              {/* Grouped under the Square categories, like Menu & stock; sizes / bases listed under their item (client). */}
+              {(() => {
+                const mine = menuItems
+                  .filter(i => isPackingStation || (i.stationIds && i.stationIds.length ? i.stationIds.includes(station.id) : i.stationId === station.id)) // each station: only items it makes; Packing & Pass: all
+                  .filter(i => i.name.toLowerCase().includes(stockSearchQuery.toLowerCase()) || i.category.toLowerCase().includes(stockSearchQuery.toLowerCase()));
+                const groups = new Map<string, MenuItem[]>();
+                for (const i of mine) { const c = i.category || 'Other'; if (!groups.has(c)) groups.set(c, []); groups.get(c)!.push(i); }
+                const btnStyle = (inStock: boolean) => (inStock ? { border: `1px solid ${t.panelLine}`, color: t.panelText } : { background: '#1F8A4C', color: '#FFFFFF' });
+                return Array.from(groups.entries()).map(([cat, items]) => (
+                  <div key={cat} data-kds-stock-category={cat}>
+                    <div className="text-xs font-extrabold uppercase tracking-wide pt-3 pb-1" style={{ color: t.panelSub, borderBottom: `1px solid ${t.panelLine}` }}>{cat}</div>
+                    {items.map(item => (
+                      <div key={item.id} className="py-2.5" style={{ borderBottom: `1px solid ${t.panelLine}` }}>
+                        <div className="flex items-center justify-between gap-3">
+                          <div className="min-w-0">
+                            <span className="block text-[15px] font-semibold">{item.name}</span>
+                            <span className="block text-xs" style={{ color: t.panelSub }}>{item.category} · ${item.price.toFixed(2)}{item.inStock ? '' : ' · Out of stock'}</span>
+                          </div>
+                          <button
+                            type="button"
+                            id={`btn-kds-toggle-stock-${item.id}`}
+                            onClick={() => onToggleStock && onToggleStock(item.id)}
+                            className="h-10 px-3.5 rounded-lg text-[13px] font-bold whitespace-nowrap cursor-pointer shrink-0"
+                            style={btnStyle(item.inStock)}
+                          >
+                            {item.inStock ? 'Mark out of stock' : 'Restore in stock'}
+                          </button>
+                        </div>
+                        {listedVariations(item).map(v => (
+                          <div key={v.id} className="flex items-center justify-between gap-3 pl-3 pt-2" data-kds-stock-variation={v.id}>
+                            <span className="text-[13px] min-w-0" style={{ color: v.inStock ? t.panelText : '#E0575E' }}>
+                              {v.name || 'Variation'} · ${v.price.toFixed(2)}{v.inStock ? '' : ' · Out of stock'}
+                            </span>
+                            <button
+                              type="button"
+                              id={`btn-kds-toggle-stock-${item.id}-${v.id}`}
+                              onClick={() => onToggleStock && onToggleStock(item.id, undefined, v.id)}
+                              className="h-9 px-3 rounded-lg text-xs font-bold whitespace-nowrap cursor-pointer shrink-0"
+                              style={btnStyle(v.inStock)}
+                            >
+                              {v.inStock ? 'Mark out' : 'Restore'}
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    ))}
                   </div>
-                ))}
+                ));
+              })()}
             </div>
           </div>
         </div>

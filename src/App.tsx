@@ -1,5 +1,5 @@
 import React from 'react';
-import { Order, OrderItem, KDSStation, Printer, PrintJob, AuditLog, KDSConfig, UserRole, MenuItem, PendingBump, isPackingStationObj, DocketDisplay, DEFAULT_DOCKET_DISPLAY, docketDisplayFrom } from './types';
+import { Order, OrderItem, KDSStation, Printer, PrintJob, AuditLog, KDSConfig, UserRole, MenuItem, PendingBump, isPackingStationObj, DocketDisplay, DEFAULT_DOCKET_DISPLAY, docketDisplayFrom, withStock } from './types';
 import { api, getAdminToken, setAdminToken, getAdminVenueId, setAdminVenueId, setDeviceCredential, getDeviceCredential, ApiError, BACKEND_CONFIGURED, checkServerHealth, SquareStatus, AdminLoginResult, setAdminSessionEndedHandler } from './api/client';
 import { mapStations, mapMenuItem, mapOrder, mapPrinter, applyServerConfig, mapAuditLog } from './live/mappers';
 import { startPrintRunner, canPrintHere, buildPrintData, sendToPrinter, testPrintPayload, RunnerState } from './print/runner';
@@ -1489,13 +1489,15 @@ export default function App() {
   };
 
   // --- MENU STOCK TOGGLES ---
-  const handleStockToggle = (itemId: string, inStock?: boolean) => {
+  const handleStockToggle = (itemId: string, inStock?: boolean, variationId?: string) => {
     if (BACKEND_CONFIGURED) {
       const current = menuItems.find(m => m.id === itemId);
       if (!current) return;
-      const next = inStock !== undefined ? inStock : !current.inStock;
-      setMenuItems(prev => prev.map(m => (m.id === itemId ? { ...m, inStock: next } : m)));
-      liveRun(api.setStock(itemId, next)).then(r => { if (!r) setMenuItems(prev => prev.map(m => (m.id === itemId ? { ...m, inStock: !next } : m))); });
+      const curVar = variationId ? current.variations?.find(v => v.id === variationId) : undefined;
+      if (variationId && !curVar) return;
+      const next = inStock !== undefined ? inStock : !(curVar ? curVar.inStock : current.inStock);
+      setMenuItems(prev => prev.map(m => (m.id === itemId ? withStock(m, next, variationId) : m)));
+      liveRun(api.setStock(itemId, next, variationId)).then(r => { if (!r) setMenuItems(prev => prev.map(m => (m.id === itemId ? current : m))); });
       return;
     }
     let newInStockState = false;
